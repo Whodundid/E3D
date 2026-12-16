@@ -1,0 +1,26 @@
+# e3D roadmap
+
+The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPING.md) follows a frame through the renderer. The remaining entries below describe proposed work.
+
+| Priority | Feature | Status and scope |
+| --- | --- | --- |
+| 1 | Expanded performance diagnostics | Implemented for Swing frames, including CPU timing, geometry work and tile residency |
+| 2 | Adaptive render resolution | Implemented for camera interaction, opt-in with idle restoration |
+| 3 | Frustum culling and bounding volumes | Implemented for opt-in triangle mesh boxes, enabled for Earth and Moon |
+| 4 | Scene graph and transformation hierarchy | Implemented. [Entity trees](README.md#entity-hierarchy) compose transforms and preserve independent picking |
+| 5 | Rendering layers | Next. Group visibility and control draw order |
+| 6 | World-space labels | Project anchors and respect depth |
+| 7 | Raycasting and interaction API | Construct camera rays and identify geometry intersections |
+| 8 | Multithreaded rasterization | Partition pixel work and compare against single-thread output |
+| 9 | Geometry LOD | Select mesh detail by projected size |
+| 10 | Orthographic projection | Support parallel views with distance-independent scale |
+| 11 | Materials system | Unify surface shading and texture controls |
+| 12 | Scene serialization | Save and restore reusable scene state |
+
+## Additional candidates
+
+- Import glTF and GLB alongside OBJ. Add keyframes, interpolation and animation timelines.
+- Add directional, point and spot lights, distance fog and panoramic skyboxes.
+- Explore section planes, multiple viewports and distance, angle and area tools.
+- Build screenshot and video export on the [existing offscreen render path](README.md#render-a-frame).
+- Evaluate octrees or bounding volume hierarchies for large scenes and custom render passes for application extensions.

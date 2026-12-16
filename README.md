@@ -1,0 +1,386 @@
+# e3D software renderer
+
+Run `.\build-e3D.ps1` with JDK 17+ and put `.e3D-build/e3D.jar` on your classpath. The renderer uses Java's CPU and image APIs. It runs headlessly and depends only on `java.base` and `java.desktop`.
+
+## Maven and Eclipse
+
+Import this directory as an existing Maven project in Eclipse. Run `mvn install` with JDK 17 or newer to publish the library to your local Maven cache. Add the dependency below to a consuming project.
+
+```xml
+<dependency>
+    <groupId>whodundid</groupId>
+    <artifactId>e3D</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+</dependency>
+```
+
+Run `.\build-e3D.ps1` for the standalone scene and Swing regression suites. They are executable Java programs, so Maven's default test discovery skips them.
+
+## Start here
+
+See the [e3D roadmap](ROADMAP.md) for feature status and next steps.
+
+Working on the renderer? [Inside e3D](DEVELOPING.md) traces a frame through the classes, threads and caches and includes a debugger walkthrough.
+
+[Run the gallery](#run-the-gallery) · [Create entities](#create-entities) · [Entity hierarchy](#entity-hierarchy) · [Change a live scene](#change-a-live-scene) · [Embed in Swing](#embed-in-swing) · [Render a frame](#render-a-frame) · [Stream textures](#streaming-opaque-textures)
+
+A **model** describes what to draw. An **entity** gives the model a position, orientation, scale, name and properties. A **scene** holds a camera, an ordered list of entities, a background color and an animation flag. A **ScenePanel** displays that scene in Swing. A **PerspectiveRenderer** can also draw it directly into a `BufferedImage`.
+
+## Run the gallery
+
+From the e3D directory in PowerShell, build the library and launch [EntityGallery.java](examples/e3D/EntityGallery.java). The example uses only the JDK and e3D. It generates its own textures.
+
+```powershell
+.\build-e3D.ps1
+java -cp .e3D-build/e3D.jar examples/e3D/EntityGallery.java
+```
+
+Hover over the orange cube, then the white diamond. Select **Spin cube** to watch the small white child cube orbit its orange parent. Hover over the child to see its own properties. Clear it to return to on-demand rendering. Click in the viewport before using WASD. **Settings** opens the shared scene controls.
+
+To reproduce this image without opening a window, pass an output filename.
+
+```powershell
+java '-Djava.awt.headless=true' -cp .e3D-build/e3D.jar examples/e3D/EntityGallery.java gallery.png
+```
+
+![An orange cube, three purple particles and a blue sphere above a line with a white diamond waypoint](examples/e3D/gallery.png)
+
+## Create entities
+
+The snippets below belong inside a method. Use the imports in [the gallery](examples/e3D/EntityGallery.java). To try the examples together, keep the same `entities` list throughout.
+
+### Place a mesh
+
+```java
+Camera camera = new Camera();
+camera.position.set(0, 0, 6);
+List<Entity> entities = new ArrayList<>();
+Scene scene = new Scene(camera, entities, new Color(16, 24, 42));
+
+Cube box = new Cube(Color.ORANGE);
+Entity cube = new Entity("Crate", box);
+cube.setPosition(-2, 0, 0);
+cube.setRotationDegrees(20, 32, 0);
+cube.setScale(1.2f);
+cube.property("ID", 17).property("Status", "Ready");
+entities.add(cube);
+```
+
+The camera looks along −Z. From Z = 6 it can see the origin. Positive X moves right and positive Y moves up in this view. The cube starts two units left of center. `setRotationDegrees(x, y, z)` accepts degrees. Direct writes to `entity.rotation` use radians. A scale of 1 preserves the model's original dimensions.
+
+Add metadata with `property` to make mesh surfaces pickable. The Swing hover display uses the entity name as its heading and lists properties in insertion order.
+
+### Reuse geometry and change its appearance
+
+```java
+Entity second = new Entity("Another crate", box);
+second.setPosition(2, 0, 0);
+second.setScale(.7f, 1.2f, .7f);
+second.property("ID", 18);
+entities.add(second);
+
+Sphere shell = new Sphere(.8f, Color.CYAN);
+shell.setOpacity(.45f);
+shell.fullBright = true;
+Entity sphere = new Entity("Volume", shell);
+sphere.property("Radius", .8);
+entities.add(sphere);
+```
+
+The two crates share a model but have independent transforms. Changing `box` affects both. To recolor only one during rendering, assign a fresh model to that entity, for example `second.model = new Cube(Color.GREEN)`. The sphere uses a radius in world units. Its apparent size changes with distance.
+
+### Draw a path and mark a point
+
+```java
+Line3D path = new Line3D(Color.CYAN);
+path.addPoint(-2, -1, 0);
+path.addPoint(0, -1.5f, 0);
+path.addPoint(2, -1, 0);
+path.lineWidth = 3;
+path.antiAlias = true;
+path.drawDots = true;
+path.dotSize = 8;
+entities.add(new Entity("Route", path).property("Stops", 3));
+
+Particles dot = Particles.dot(Particles.Shape.DIAMOND, 20, Color.WHITE);
+Entity stop = new Entity("Middle stop", dot);
+stop.setPosition(0, -1.5f, .05f);
+stop.property("Stop ID", 42);
+entities.add(stop);
+```
+
+The vertices are local to the line entity. Moving it moves the whole path. The built-in dots share the route's identity. The white diamond is a separate entity with its own hover data. It sits slightly closer to the camera to avoid a depth tie. Move it separately if you move the route.
+
+### Draw a cloud or a camera-facing pane
+
+```java
+Particles samples = new Particles(
+    Particles.Shape.GAUSSIAN, 60, 40, new Color(160, 110, 255, 190),
+    new Vector3(-.2f, 0, 0), new Vector3(.2f, .1f, 0)
+);
+Entity cloud = new Entity("Samples", samples);
+cloud.setPosition(0, 1.4f, 0);
+entities.add(cloud);
+
+Billboard pane = new Billboard(64, 24, Color.YELLOW);
+Entity flag = new Entity("Flag", pane);
+flag.setPosition(2, 1.4f, 0);
+entities.add(flag);
+```
+
+Particle positions are local world coordinates. Widths, heights, dot diameters and line widths are viewport pixels. Choose `ELLIPSE`, `RECTANGLE`, `DIAMOND` or `GAUSSIAN`. A cloud shares one entity and one set of properties. Use individual dot entities when every sample needs its own identity.
+
+A billboard faces the camera. Use `new Billboard(image)` for a `BufferedImage` at its original pixel size, or `new Billboard(128, 32, image)` to choose dimensions. The gallery's `label` method draws text into a transparent image and uses it as a billboard.
+
+### Use your own mesh or texture
+
+- For a local OBJ file, use `e3D.obj.ObjLoader.loadModelFromObjFile(new java.io.File("model.obj"))`. Wrap the returned model in an `Entity`, position it and add it to the list. Check the file's coordinate scale and origin if the object is outside the view.
+- For a textured sphere, use `new Sphere(1, 64, 128, image)`. The arguments are radius, stacks, sectors and a `BufferedImage`. For large maps see [streaming opaque textures](#streaming-opaque-textures).
+- For several pieces that always move together, add models to `group.childModels` on a new `e3D.rendering.models.Model`. The pieces share the owning entity's transform and picking identity. Use separate entities for independent movement.
+
+## Entity hierarchy
+
+Add only roots to the scene. Each entity can have one parent and an ordered list of children. A group with a null model can move several children together. Try this standalone scene with the gallery imports.
+
+```java
+Entity pivot = new Entity("Pivot", null);
+pivot.setPosition(0, 0, -6);
+
+Entity box = new Entity("Box", new Cube(Color.ORANGE));
+box.setPosition(2, 0, 0);
+box.property("Part", "Outer box");
+pivot.addChild(box);
+
+Entity marker = new Entity("Tip", new Cube(Color.WHITE));
+marker.setPosition(.8f, 0, 0);
+marker.setScale(.2f);
+marker.property("Part", "Tip");
+box.addChild(marker);
+
+Scene grouped = new Scene(new Camera(), List.of(pivot));
+pivot.setRotationDegrees(0, 0, 90);
+Vector3 tip = marker.getWorldPosition();
+```
+
+The tip is now approximately **(0, 2.8, -6)**. Its local position remains **(.8, 0, 0)**. The pivot rotates both offsets from +X toward +Y. Scaling a parent also scales its children's offsets. Use `getLocalTransform()` or `getWorldTransform()` for a fresh matrix including rotation and scale.
+
+- `pivot.addChild(marker)` moves the tip from the box to the pivot. It keeps the local offset, so its world position becomes approximately (0, .8, -6). Repeating the attachment has no effect. Cycles throw `IllegalArgumentException`.
+- `marker.detach()` or `pivot.removeChild(marker)` removes that link. To draw a detached node independently, include it in the scene's root list. Attached entries already in that list are skipped as roots. Use a mutable list if you plan to add roots.
+- `getChildren()` provides a read-only view. Set `hidden` on a parent to hide the entire branch. Set `model.visible` to false to hide just that model and its model parts. Model visibility affects every entity sharing that model.
+- Each entity owns its hover properties. Give a mesh at least one property to make it pickable. A Swing pick returns the displayed snapshot. Its parent links stay within that snapshot.
+- Change links between updates on the Swing event thread. Call `panel.requestRender()` after edits in on-demand mode. For offscreen animation, call `grouped.update(seconds)` before each render. Updates visit parents before children and include hidden nodes.
+
+## Change a live scene
+
+`Scene` retains the list passed to its constructor. Keep the original `ArrayList<Entity>` if you plan to add and remove objects. `List.of(...)` works for a fixed membership. Its entities can still move.
+
+After creating `ScenePanel viewport = new ScenePanel(scene)`, run these operations on Swing's event thread, for example in a button listener.
+
+```java
+cube.setPosition(-1, .5f, 0);
+cube.property("Status", "Moved");
+second.hidden = true;
+entities.remove(stop);
+viewport.requestRender();
+```
+
+Use `hidden = false` to show an entity again. Removing the entity takes it out of the scene entirely. One refresh after a batch of changes is enough. For feed updates, keep your own references or a map keyed by application ID. `viewport.pick(x, y)` returns a displayed snapshot, so use its ID to find the live entity before editing it.
+
+For time-based motion, override `Entity.update(float seconds)` and multiply the desired speed by elapsed seconds. See `spinningCube()` in the gallery. The headless renderer only draws the supplied state. Advance your entities explicitly between offscreen frames.
+
+### If the view looks empty
+
+1. Start with the camera above and an orange cube at the origin. Check `entity.hidden`, `model.visible` and nonzero scale.
+2. Confirm the entity was added to the list used by the displayed scene. In on-demand mode call `requestRender()` after edits.
+3. If geometry is visible but hover is empty, give the mesh a property and check for closer objects covering it.
+
+## Performance overlay and wheel controls
+
+Enable **Show FPS, render time and diagnostics** in scene settings or call `panel.setPerformanceVisible(true)`. The top left shows distinct frames painted during the last second, the latest software render duration in milliseconds, framebuffer dimensions and vertical FOV. Timing excludes snapshot preparation, queuing and Swing painting. Idle FPS falls to zero while the last render duration stays visible.
+
+- **Settings → Render scale (Q)** accepts 1–120. Press Enter to apply. The spinner and wheel share the same budget. Q reports the selected scale even when the panel is smaller. Use the displayed pixel dimensions to check the actual buffer size.
+- **Ctrl + wheel** or **Alt + wheel** changes the resolution budget. Scroll up for higher quality. Each step uses a pixel budget of (16 × scale) × (9 × scale), with scale from 1 to 120. The buffer preserves the panel aspect ratio and stops growing at panel size.
+- **Ctrl + Alt + wheel** changes vertical FOV by 0.1° per notch, between 0.1° and 120°.
+- Plain scrolling keeps the usual camera controls. These shortcuts preserve the live scene.
+
+### Reading frame diagnostics
+
+Read `panel.getFrameStats()` on the Swing event thread. It returns `null` until a frame is available. The panel publishes the measurements with the image, so the numbers describe the same camera pose as the pixels. Snapshot time measures scene copying separately from worker render time.
+
+- **Entities** counts top-level entries in the snapshot, including hidden entries. **Meshes culled** counts bounded triangle lists rejected before face processing.
+- **Triangles** counts output triangles after clipping. **Fragments** counts pixel writes from shaded faces, particles and line samples. Several writes can land on the same pixel. A cached background can appear with no new triangle work.
+- **Tiles** counts resident streamed tiles. Loading indicates that a refinement frame is pending.
+
+### Adaptive resolution during camera movement
+
+Enable this checkbox in Settings or call `panel.setAdaptiveResolution(true)`. It starts off. The panel compares four-frame averages of snapshot plus render time with the camera FPS budget. It skips frames awaiting tile refinement. A slow group drops each dimension by 12.5 percentage points. A group below 65% of budget raises it by the same amount. The range is 50–100% of the capped dimensions. At 50% the renderer shades a quarter of the pixels.
+
+The overlay keeps Q at the selected value and shows **Auto** when reduced. After 200 ms without camera input, a reduced view returns to its configured resolution. This works in on-demand mode without a permanent refresh loop. Animation alone uses the selected quality. Lower resolution helps most when pixel shading dominates. It cannot guarantee a target FPS when scene copying or geometry dominates.
+
+## Embed in Swing
+
+Add a `ScenePanel` on Swing's event dispatch thread. The panel starts rendering when shown and releases its worker when removed. No separate timer or framebuffer is required.
+
+```java
+import e3D.swing.ScenePanel;
+
+// inside your Swing window setup
+ScenePanel viewport = new ScenePanel(scene);
+frame.add(viewport);
+frame.pack();
+frame.setVisible(true);
+```
+
+Use `new ScenePanel(width, height, scene)` for a preferred size or `new ScenePanel()` followed by `setScene(scene)`. The supplied camera keeps its initial pose. Place objects in front of it, for example at (0, 0, −4) with the default camera.
+
+| Control | Action |
+| --- | --- |
+| Left click and drag | Focus the panel and turn the camera |
+| W / S, A / D, Q / E | Move forward / back, left / right, down / up |
+| Shift | Move four times faster |
+| Mouse wheel | Move along the viewing direction |
+
+`setMovementSpeed(3)` sets the default speed of three scene units per second. Use `setControlsEnabled(false)` for an application-controlled camera. `setLightingEnabled(false)` renders full brightness. Hover to see metadata or call `pick(x, y)` to inspect a displayed entity snapshot.
+
+Change the live scene on Swing's event thread. The panel calls `Entity.update(float seconds)` on each visible animation tick. Keep updates short and avoid structural list edits during iteration. A worker renders a snapshot of the camera, transforms and property maps. Models, texture images and property values are shared, so replace them when changing their contents. When overriding `Entity.snapshot()` for additional state, call `copyStateTo(copy)` once on the fresh copy to include descendants.
+
+### Scene settings dialog
+
+Open the modeless dialog from a Swing action listener with `new e3D.swing.SceneSettingsDialog(viewport).setVisible(true)`. Its lighting, texture filtering, rendering mode, pixel budget and frame rates apply to the entire viewport. Other panels retain their own settings.
+
+Texture filtering starts enabled. Call `viewport.setTextureFilteringEnabled(false)` to use nearest sampling for opaque meshes and `true` to restore mipmaps. The same method is available on `PerspectiveRenderer` for rendering without Swing. Changing the mode invalidates the background cache and requests a new panel frame even when idle.
+
+### Resolution and idle CPU use
+
+Both Swing panels default to continuous rendering with a 614,400 pixel budget. These settings are independent. For example, use full Swing panel resolution and let scene activity drive the timer.
+
+```java
+viewport.setRenderPixelLimit(0);
+viewport.setContinuousRendering(false);
+```
+
+For a smaller buffer use `viewport.setRenderPixelLimit(640L * 360)`. This limits total pixels while preserving aspect ratio. Small panels stay at their own size. Zero uses the component's current width and height in Swing coordinates. `getRenderSize()` reports the latest presented buffer. Picking accounts for scaling.
+
+In on-demand mode the timer stops whenever the scene is idle and no movement keys are held. Held movement keys run the timer until released. Dragging, scrolling, resizing, replacing the scene and changing panel settings request fresh frames. Hover uses the last frame's hit map. Call `setContinuousRendering(true)` to keep the timer running whenever the panel is visible.
+
+### Independent frame rates
+
+```java
+viewport.setAnimationFps(10);
+viewport.setCameraFps(60);
+```
+
+Animation FPS controls recurring scene updates, including `Entity.update`. Camera FPS controls held keys, dragging and wheel input. The first gesture after idle schedules an immediate frame. Further input shares the remaining time to the next frame deadline. The generic panel defaults to 60 for both. Higher camera rates reuse the most recent scene state, so moving the camera does not speed up an orbit. In on-demand mode the camera timer runs only during input and the animation timer runs only for active scenes. Manual `requestRender()` calls still request a fresh frame immediately.
+
+Rates are targets from 1 to 1000 FPS. Swing schedules in whole milliseconds and slow renders share one pending frame. Use `getFramesPresented()` to measure actual throughput.
+
+### Scene-controlled animation
+
+A scene can request recurring frames while the panel stays in on-demand mode. On Swing's event thread, enable animation when the first animated object starts moving and disable it when the last one stops.
+
+```java
+viewport.setContinuousRendering(false);
+scene.animation().setActive(true);  // wake the timer and run Entity.update on each tick
+
+// when the animation finishes
+scene.animation().setActive(false);
+```
+
+Scenes start with animation inactive by default. The panel listens to the current scene while attached. Changing the flag wakes an idle panel without polling or a separate timer. The panel's continuous setting stays unchanged. A held movement key can still drive the camera when animation is inactive.
+
+Call `requestRender()` after changing scene data or setting the camera pose from code. Swing's `repaint()` displays the existing buffer. For example, after receiving a position from a network thread, apply the change to an ordinary entity on the Swing event thread.
+
+```java
+SwingUtilities.invokeLater(() -> {
+    entity.setPosition(x, y, z);
+    viewport.requestRender();
+});
+```
+
+The request itself is thread-safe. Bursts share a queued refresh, and changes received during rasterization produce a follow-up snapshot. Use `getFramesPresented()` on the event thread to measure actual frame activity.
+
+For custom simulation or input, extend [RenderPanel](src/main/java/e3D/swing/RenderPanel.java).
+
+## Render a frame
+
+```java
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import java.util.List;
+
+import e3D.Scene;
+import e3D.entity.Entity;
+import e3D.rendering.PerspectiveRenderer;
+import e3D.rendering.camera.Camera;
+import e3D.rendering.models.Cube;
+
+// inside a method
+Camera camera = new Camera();
+Entity cube = new Entity("Cube", new Cube(Color.ORANGE));
+cube.setPosition(0, 0, -4);
+cube.setRotationDegrees(15, 30, 0);
+
+Scene scene = new Scene(camera, List.of(cube), new Color(23, 30, 45));
+BufferedImage frame = new BufferedImage(640, 480, BufferedImage.TYPE_INT_ARGB);
+PerspectiveRenderer renderer = new PerspectiveRenderer(640, 480);
+renderer.render(scene, frame);
+```
+
+The camera starts at the origin looking down −Z with +Y up. Choose your own world units. Positive forward movement in `moveLocal` follows the viewing direction. Use `lookAt` for a world-space target. The renderer owns the field of view, clipping planes and directional light. Use `setLightDirection` to choose the light vector.
+
+A scene holds live references to its camera, entity list and geometry. Update them between calls and reuse the framebuffer and renderer. Give each render thread its own renderer. The [cube example](src/test/java/e3D/SceneTest.java) demonstrates picking, depth and camera snapshots. Meshes need a property to participate in hover picking.
+
+## Streaming opaque textures
+
+Use `e3D.rendering.TiledTexture` to build a pyramid once on a machine with enough memory to decode the source. Package the generated folder as a classpath resource.
+
+```java
+TiledTexture.write(image, Path.of("resources", "terrain"));
+```
+
+At runtime, pass the returned texture directly to a mesh.
+
+```java
+TiledTexture terrain = TiledTexture.open(MyApp.class, "/terrain");
+if (terrain == null) throw new IOException("Missing terrain pyramid");
+Sphere sphere = new Sphere(10, 64, 128, terrain);
+```
+
+The BufferedImage represents the resident preview, at most 512 pixels across. Keep the original TiledTexture object on the mesh. Copying it as an ordinary image copies only that preview. Tiles use 128 × 128 RGB pixels plus a border for filtering. Horizontal coordinates wrap, vertical coordinates clamp. The software rasterizer reads individual resources after depth testing. Unneeded tile arrays are released at frame end. Missing tiles fall back to coarser detail.
+
+Standalone renderers load requested tiles within their cache budget in one pass when possible. To bound work, use `renderer.setTileLoadLimit(12)` and render again while `renderer.hasPendingTiles()` is true. Swing handles this automatically, including on-demand mode. Inspect `renderer.getResidentTileCount()` for the current decoded tile count.
+
+## Texture filtering
+
+Opaque meshes use trilinear filtering. A cached pyramid of reduced images averages fine details, then the renderer blends levels using the estimated texture footprint at each projected triangle's center. Horizontal coordinates wrap and vertical coordinates clamp. The reduced images add about one third to the decoded pixel storage of a typical large texture. Transparent textures and sprite billboards retain exact samples for alpha and picking.
+
+## Rendering options
+
+- Use the longer `render` overload for viewport scaling, blending, supersampling and an optional `EntityHits` buffer.
+- For an immutable first mesh, `setBackgroundCaching(true)` reuses color and depth once the view settles. Use a single opaque mesh without children. Moving other entities still depth-test against it. Replace the mesh or reset caching after editing vertices in place. Replace texture images when pixels change.
+- Pass a `SurfaceOverlay` to the renderer constructor for application-defined drawing on opaque surfaces.
+
+### Skip offscreen meshes
+
+For a stable triangle mesh, build a box once in model coordinates before publishing it to the scene.
+
+```java
+Sphere model = new Sphere(1, 64, 128, Color.BLUE);
+model.rebuildMeshBounds();
+Entity planet = new Entity("Planet", model);
+planet.setPosition(0, 0, -5);
+```
+
+The renderer tests the box against all six view boundaries on each draw. Movement, rotation and scaling need no rebuild. Children, particles and lines remain independent. Call `model.clearMeshBounds()` before editing a mesh and `model.rebuildMeshBounds()` when done. Direct list or vertex edits cannot automatically invalidate cached bounds. Rebuild bounds on copies separately. Unbounded meshes use normal triangle clipping. Standalone callers can inspect `renderer.meshesCulled` after each render.
+
+## Package guide
+
+| Package | Contents |
+| --- | --- |
+| `e3D` and `e3D.entity` | Scene, entities, transforms, metadata and hit testing |
+| `e3D.rendering` and `e3D.rendering.camera` | CPU renderer and unrestricted camera |
+| `e3D.rendering.models` | Meshes, cubes, spheres, particles, lines and billboards |
+| `e3D.swing` | ScenePanel and the shared Swing render loop |
+| `e3D.math` | Matrices, vectors, vertices and quaternions |
+| `e3D.obj` | OBJ, material and texture loading |
+| `e3D.rendering.input` and `e3D.rendering.util` | Keyboard polling, overlays and rasterization helpers |
