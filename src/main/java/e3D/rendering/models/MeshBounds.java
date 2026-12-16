@@ -1,0 +1,83 @@
+package e3D.rendering.models;
+
+import java.util.List;
+
+import e3D.math.Matrix4;
+import e3D.math.Vector3;
+
+/** Local axis-aligned box enclosing one model's triangles, excluding its children. */
+final class MeshBounds {
+
+    //========
+    // Fields
+    //========
+
+    private double minX = Double.POSITIVE_INFINITY;
+    private double minY = Double.POSITIVE_INFINITY;
+    private double minZ = Double.POSITIVE_INFINITY;
+    private double maxX = Double.NEGATIVE_INFINITY;
+    private double maxY = Double.NEGATIVE_INFINITY;
+    private double maxZ = Double.NEGATIVE_INFINITY;
+
+    //==============
+    // Constructors
+    //==============
+
+    MeshBounds(List<Triangle> triangles) {
+        for (Triangle triangle : triangles) {
+            include(triangle.v0.pos);
+            include(triangle.v1.pos);
+            include(triangle.v2.pos);
+        }
+    }
+
+    //=========
+    // Methods
+    //=========
+
+    /**
+     * Each clip boundary is a linear inequality such as x + w >= 0.
+     * Adding or subtracting a matrix row from the w row expresses that
+     * inequality in local coordinates, including rotation and uneven scale.
+     * Only reject a box if even its most favorable corner fails one test.
+     */
+    boolean outside(Matrix4 transform) {
+        for (int axis = 0; axis < 3; axis++) {
+            if (outsidePlane(transform, axis, 1)) return true;
+            if (outsidePlane(transform, axis, -1)) return true;
+        }
+
+        return false;
+    }
+
+    //==================
+    // Internal Methods
+    //==================
+
+    private void include(Vector3 point) {
+        minX = Math.min(minX, point.x);
+        minY = Math.min(minY, point.y);
+        minZ = Math.min(minZ, point.z);
+
+        maxX = Math.max(maxX, point.x);
+        maxY = Math.max(maxY, point.y);
+        maxZ = Math.max(maxZ, point.z);
+    }
+
+    private boolean outsidePlane(Matrix4 matrix, int axis, double sign) {
+        double a = matrix.m30 + sign * matrix.get(axis, 0);
+        double b = matrix.m31 + sign * matrix.get(axis, 1);
+        double c = matrix.m32 + sign * matrix.get(axis, 2);
+        double offset = matrix.m33 + sign * matrix.get(axis, 3);
+
+        // each coordinate can independently maximize its contribution to the plane equation
+        double x = a * ((a >= 0) ? maxX : minX);
+        double y = b * ((b >= 0) ? maxY : minY);
+        double z = c * ((c >= 0) ? maxZ : minZ);
+
+        // leave borderline cases to the exact triangle clipper
+        double magnitude = Math.abs(x) + Math.abs(y) + Math.abs(z) + Math.abs(offset);
+        return x + y + z + offset < -1e-10 * (1 + magnitude);
+    }
+
+}

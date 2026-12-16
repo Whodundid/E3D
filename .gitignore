@@ -1,0 +1,10 @@
+/.e3D-build/
+/target/
+/bin/
+/.classpath
+/.project
+/.settings/
+/.idea/
+*.iml
+*.class
+/gallery.png

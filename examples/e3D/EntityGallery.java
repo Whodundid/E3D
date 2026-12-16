@@ -1,0 +1,181 @@
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Font;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.imageio.ImageIO;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JFrame;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+
+import e3D.Scene;
+import e3D.entity.Entity;
+import e3D.math.Vector3;
+import e3D.rendering.PerspectiveRenderer;
+import e3D.rendering.camera.Camera;
+import e3D.rendering.models.Billboard;
+import e3D.rendering.models.Cube;
+import e3D.rendering.models.Line3D;
+import e3D.rendering.models.Particles;
+import e3D.rendering.models.Sphere;
+import e3D.swing.ScenePanel;
+import e3D.swing.SceneSettingsDialog;
+
+/** Run with no arguments for Swing or supply a PNG output path for a headless render. */
+public final class EntityGallery {
+
+    //===============
+    // Static Fields
+    //===============
+
+    private static final int WIDTH = 840;
+    private static final int HEIGHT = 480;
+
+    //================
+    // Static Methods
+    //================
+
+    public static void main(String[] args) throws IOException {
+        if (args.length == 0) {
+            SwingUtilities.invokeLater(EntityGallery::showWindow);
+            return;
+        }
+
+        Scene scene = createScene();
+        BufferedImage frame = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
+        PerspectiveRenderer renderer = new PerspectiveRenderer(WIDTH, HEIGHT);
+        renderer.render(scene, frame);
+        ImageIO.write(frame, "png", new File(args[0]));
+    }
+
+    public static Scene createScene() {
+        Camera camera = new Camera();
+        camera.position.set(0, 0, 6);
+
+        List<Entity> entities = new ArrayList<>();
+        entities.add(spinningCube());
+
+        Sphere sphere = new Sphere(.72f, new Color(68, 178, 255));
+        Entity planet = new Entity("Sphere", sphere);
+        planet.setPosition(2.6f, .6f, 0);
+        planet.property("Radius", .72);
+        entities.add(planet);
+
+        Line3D route = new Line3D(new Color(90, 225, 198));
+        route.addPoint(-3.5f, -.95f, 0);
+        route.addPoint(-1.8f, -1.45f, 0);
+        route.addPoint(0, -.7f, 0);
+        route.addPoint(1.8f, -1.45f, 0);
+        route.addPoint(3.5f, -.95f, 0);
+        route.lineWidth = 3;
+        route.antiAlias = true;
+        route.drawDots = true;
+        route.dotSize = 9;
+        entities.add(new Entity("Route", route).property("Stops", route.points.size()));
+
+        // the diamond is a separate entity so it has its own hover properties
+        Particles marker = Particles.dot(Particles.Shape.DIAMOND, 23, Color.WHITE);
+        Entity waypoint = new Entity("Waypoint", marker);
+        waypoint.setPosition(0, -.7f, .05f);
+        waypoint.property("ID", 42);
+        entities.add(waypoint);
+
+        Vector3[] samples = {
+            new Vector3(-.35f, 0, 0),
+            new Vector3(.2f, .2f, 0),
+            new Vector3(.3f, -.2f, 0)
+        };
+        Particles cloud = new Particles(
+            Particles.Shape.GAUSSIAN,
+            115,
+            90,
+            new Color(182, 131, 255, 215),
+            samples
+        );
+        Entity cluster = new Entity("Cloud", cloud);
+        cluster.setPosition(0, .6f, 0);
+        cluster.property("Samples", samples.length);
+        entities.add(cluster);
+
+        entities.add(label("Cube", -2.6f));
+        entities.add(label("Particles", 0));
+        entities.add(label("Sphere", 2.6f));
+
+        return new Scene(camera, entities, new Color(16, 24, 42));
+    }
+
+    //=======================
+    // Static Helper Methods
+    //=======================
+
+    private static Entity spinningCube() {
+        Cube model = new Cube(new Color(255, 162, 65));
+        Entity cube = new Entity("Cube", model) {
+            private float angle = 32;
+
+            @Override
+            public void update(float seconds) {
+                angle = (angle + 45 * seconds) % 360;
+                setRotationDegrees(20, angle, 0);
+            }
+
+        };
+        cube.setPosition(-2.6f, .6f, 0);
+        cube.setRotationDegrees(20, 32, 0);
+        cube.property("Speed", "45 degrees per second");
+
+        // the small cube follows the spinning parent but keeps its own hover identity
+        Entity satellite = new Entity("Satellite", new Cube(Color.WHITE));
+        satellite.setPosition(.88f, 0, 0);
+        satellite.setScale(.18f);
+        satellite.property("Parent", cube.name);
+        cube.addChild(satellite);
+        return cube;
+    }
+
+    private static Entity label(String text, float x) {
+        BufferedImage image = new BufferedImage(140, 32, BufferedImage.TYPE_INT_ARGB);
+        var graphics = image.createGraphics();
+        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 17));
+        graphics.setColor(Color.WHITE);
+        int width = graphics.getFontMetrics().stringWidth(text);
+        graphics.drawString(text, (image.getWidth() - width) / 2, 22);
+        graphics.dispose();
+
+        Entity label = new Entity(text, new Billboard(image));
+        label.setPosition(x, 1.82f, 0);
+        return label;
+    }
+
+    private static void showWindow() {
+        Scene scene = createScene();
+        ScenePanel viewport = new ScenePanel(WIDTH, HEIGHT, scene);
+        viewport.setContinuousRendering(false);
+
+        JCheckBox spin = new JCheckBox("Spin cube");
+        spin.addActionListener(event -> scene.animation().setActive(spin.isSelected()));
+        JButton settings = new JButton("Settings");
+        settings.addActionListener(event -> new SceneSettingsDialog(viewport).setVisible(true));
+
+        JPanel toolbar = new JPanel();
+        toolbar.add(spin);
+        toolbar.add(settings);
+
+        JFrame window = new JFrame("e3D entity gallery");
+        window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        window.add(toolbar, BorderLayout.NORTH);
+        window.add(viewport, BorderLayout.CENTER);
+        window.pack();
+        window.setLocationRelativeTo(null);
+        window.setVisible(true);
+    }
+
+}
