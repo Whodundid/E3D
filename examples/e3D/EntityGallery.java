@@ -11,6 +11,7 @@ import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JFrame;
+import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
@@ -190,6 +191,15 @@ public final class EntityGallery {
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.add(toolbar, BorderLayout.NORTH);
         window.add(viewport, BorderLayout.CENTER);
+
+        JLabel selection = new JLabel("Click an object to inspect its pixel and mesh hit");
+        viewport.addSceneClickListener(click -> {
+            String pixel = (click.picked() == null) ? "none" : click.picked().name;
+            var hit = click.hit();
+            String mesh = (hit == null) ? "none" : hit.entity().name + " at " + hit.position();
+            selection.setText("Pixel " + pixel + "    Mesh " + mesh);
+        });
+        window.add(selection, BorderLayout.SOUTH);
         window.pack();
         window.setLocationRelativeTo(null);
         window.setVisible(true);

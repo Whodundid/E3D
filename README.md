@@ -230,6 +230,38 @@ At order zero the sphere hides the track behind it. Call `tracks.setOrder(1)` an
 - **Inheritance.** A child inherits its parent's layer until assigned its own. `setLayer(null)` resumes inheritance. An explicitly assigned child can remain visible on a different layer when the parent's layer is off. An entity's `hidden` flag always hides its entire subtree. Layer visibility leaves animation updates running.
 - **Controls.** `scene.layers()` lists distinct assigned layers, including hidden ones, in first encounter order. The `ScenePanel` settings dialog builds its controls when opened. Reopen it after adding groups or replacing the scene. The checkboxes and order spinners request a new frame automatically.
 
+## Raycasting and interaction
+
+Register a listener on the Swing event thread. The [gallery](examples/e3D/EntityGallery.java) shows both results in its status bar.
+
+```java
+panel.addSceneClickListener(click -> {
+    if (click.picked() != null) System.out.println(click.picked().name);
+
+    var hit = click.hit();
+    if (hit == null) return;
+
+    System.out.println(hit.entity().name + " at " + hit.position());
+    System.out.println("World distance " + hit.distance() + ", normal " + hit.normal());
+});
+```
+
+- `click.event()` contains the button and modifiers. `click.picked()` is the exact hit-map owner, including selectable dots, lines and labels. Mesh pixels require entity properties to register. `panel.pick(x, y)` also searches within four panel pixels for hover.
+- `click.hit()` and `panel.raycast(x, y)` return the closest facing triangle in the highest intersected layer order. They work without properties. A label can be the pixel owner while the mesh behind it supplies the intersection. Texture holes and wireframe interiors count as solid geometry.
+- `panel.rayAt(x, y)` uses the displayed camera and render resolution. It returns null outside the panel or before a frame is available. Clicks on empty space still deliver a ray. `ScenePanel` returns snapshot entities. Store a stable ID in properties to look up live objects.
+- Keep the listener reference to call `panel.removeSceneClickListener(listener)`. A click runs one synchronous mesh query for all listeners. For frequent hover checks use the cached `pick` method.
+
+For offscreen work, import `e3D.interaction.*`. Use framebuffer coordinates starting at the upper left and the same projection settings as the rendered image.
+
+```java
+Ray ray = renderer.rayAt(scene.camera(), x, y, image.getWidth(), image.getHeight());
+RayHit surface = Raycaster.pick(scene, ray);
+RayHit nearest = Raycaster.cast(scene, ray);
+List<RayHit> crossings = Raycaster.castAll(scene, ray);
+```
+
+`renderer.raycast(scene, x, y, width, height)` combines the first two calls. For a custom segment use `new Ray(origin, direction, 0, length)`. Directions are normalized. `cast` and `castAll` test both sides of visible meshes regardless of layer order. Single-hit queries return null on a miss. `castAll` returns faces ordered by distance, so a shared edge can produce two results. [RayHit](src/main/java/e3D/interaction/RayHit.java) includes the model, triangle, face index, vertex weights and interpolated UV coordinates.
+
 ## Change a live scene
 
 `Scene` retains the list passed to its constructor. Keep the original `ArrayList<Entity>` if you plan to add and remove objects. `List.of(...)` works for a fixed membership. Its entities can still move.
@@ -440,6 +472,7 @@ The renderer tests the box against all six view boundaries on each draw. Movemen
 | `e3D` and `e3D.entity` | Scene, entities, transforms, metadata and hit testing |
 | `e3D.rendering` and `e3D.rendering.camera` | CPU renderer and unrestricted camera |
 | `e3D.rendering.models` | Meshes, cubes, spheres, particles, lines, billboards and world labels |
+| `e3D.interaction` | Camera rays, triangle intersections and click events |
 | `e3D.swing` | ScenePanel and the shared Swing render loop |
 | `e3D.math` | Matrices, vectors, vertices and quaternions |
 | `e3D.obj` | OBJ, material and texture loading |

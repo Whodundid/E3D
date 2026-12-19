@@ -15,6 +15,9 @@ import java.util.WeakHashMap;
 
 import e3D.RenderLayer;
 import e3D.Scene;
+import e3D.interaction.Ray;
+import e3D.interaction.RayHit;
+import e3D.interaction.Raycaster;
 import e3D.entity.Entity;
 import e3D.entity.EntityHits;
 import e3D.math.Matrix4;
@@ -171,6 +174,17 @@ public class PerspectiveRenderer {
     // Methods
     //=========
     
+    /** Builds a world ray for a framebuffer pixel using the current projection settings. */
+    public Ray rayAt(Camera camera, int x, int y, int width, int height) {
+        return Ray.fromPixel(camera, x, y, width, height, fov, near, far);
+    }
+
+    /** Returns the highest-priority facing mesh hit at a framebuffer pixel, or null. */
+    public RayHit raycast(Scene scene, int x, int y, int width, int height) {
+        Ray ray = rayAt(scene.camera(), x, y, width, height);
+        return Raycaster.pick(scene, ray);
+    }
+
     public void onScreenResized(int width, int height) {
         this.width = Math.max(1, width);
         this.height = Math.max(1, height);

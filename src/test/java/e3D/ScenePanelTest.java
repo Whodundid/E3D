@@ -9,6 +9,8 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import e3D.interaction.SceneClick;
 
 import javax.swing.SwingUtilities;
 
@@ -167,6 +169,32 @@ public final class ScenePanelTest {
         await(() -> updates >= before + 7, "panel override");
     }
 
+    private void checkRayClicks() {
+        int x = panel.getWidth() / 2;
+        int y = panel.getHeight() / 2;
+        require(panel.rayAt(-1, y) == null, "outside frame");
+
+        // the live camera can move before its next frame reaches the screen
+        var position = panel.getCamera().position;
+        float saved = position.x;
+        position.x += 100;
+        var hit = panel.raycast(x, y);
+        position.x = saved;
+        require(hit != null && "green".equals(hit.entity().name), "displayed camera");
+
+        List<SceneClick> clicks = new java.util.ArrayList<>();
+        Consumer<SceneClick> listener = clicks::add;
+        var event = new MouseEvent(panel, MouseEvent.MOUSE_CLICKED, 1L, 0, x, y, x, y, 1, false, MouseEvent.BUTTON1);
+        panel.addSceneClickListener(listener);
+        panel.dispatchEvent(event);
+        panel.removeSceneClickListener(listener);
+        panel.dispatchEvent(event);
+
+        require(clicks.size() == 1, "click subscription");
+        SceneClick click = clicks.get(0);
+        require(click.picked() == hit.entity() && click.hit().entity() == click.picked(), "scaled click");
+    }
+
     private void checkOnDemand() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             panel.setControlsEnabled(true);
@@ -175,6 +203,7 @@ public final class ScenePanelTest {
         });
         Dimension capped = new Dimension(150, 75);
         await(() -> panel.getRenderSize().equals(capped) && shows("green"), "scaled pick");
+        SwingUtilities.invokeAndWait(this::checkRayClicks);
         long idle = checkIdle();
 
         // block the event queue until the entire feed burst has been submitted
@@ -298,6 +327,7 @@ public final class ScenePanelTest {
 
         panel.setScene(sceneWithCube("blue", Color.BLUE));
         require(panel.pick(80, 60) == null, "stale picks");
+        require(panel.rayAt(80, 60) == null, "stale camera");
         panel.setControlsEnabled(false);
         drag();
         require(panel.getCamera().getForward().x == 0, "disabled controls");

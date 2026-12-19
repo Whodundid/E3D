@@ -20,6 +20,8 @@ import java.util.Locale;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,7 +31,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
 import e3D.Scene;
-import e3D.rendering.camera.Camera;
+import e3D.interaction.Ray;
+import e3D.interaction.RayHit;
+import e3D.interaction.Raycaster;
+import e3D.interaction.SceneClick;
 import e3D.SceneAnimation;
 import e3D.entity.Entity;
 import e3D.entity.EntityHits;
@@ -85,7 +90,10 @@ public abstract class RenderPanel extends JPanel {
     private boolean reducedFrameRequested;
     private final AdaptiveResolution resolution = new AdaptiveResolution();
     private final Timer restoreQuality = new Timer(200, event -> restoreResolution());
-    private Camera displayedCamera;
+    private final List<Consumer<SceneClick>> clickListeners = new ArrayList<>();
+    private Scene displayedScene;
+    private float displayedNear;
+    private float displayedFar;
     private int displayedScale;
     private float displayedFov;
     private float fieldOfView;
@@ -267,7 +275,7 @@ public abstract class RenderPanel extends JPanel {
         invalidateFrame();
         front = null;
         stats = null;
-        displayedCamera = null;
+        displayedScene = null;
         visibleHits.begin(0, 0);
         pointer = null;
     }
@@ -278,6 +286,37 @@ public abstract class RenderPanel extends JPanel {
      */
     public Entity pick(int x, int y) {
         return visibleHits.pick(x, y, getWidth(), getHeight(), 4);
+    }
+
+    /** Returns a ray through the displayed pixel, or null outside an available frame. */
+    public Ray rayAt(int x, int y) {
+        int w = getWidth();
+        int h = getHeight();
+        if (front == null || displayedScene == null || x < 0 || y < 0 || x >= w || y >= h) return null;
+
+        // match the actual framebuffer even during adaptive resolution changes
+        int width = front.getWidth();
+        int height = front.getHeight();
+        int column = (int) ((x + .5) * ((double) width / w));
+        int row = (int) ((y + .5) * ((double) height / h));
+        var camera = displayedScene.camera();
+
+        return Ray.fromPixel(camera, column, row, width, height, displayedFov, displayedNear, displayedFar);
+    }
+
+    /** Picks mesh geometry at a panel coordinate on the Swing event thread. */
+    public RayHit raycast(int x, int y) {
+        Ray ray = rayAt(x, y);
+        return (ray == null) ? null : Raycaster.pick(displayedScene, ray);
+    }
+
+    /** Registers a callback for clicks on a displayed frame, including misses. */
+    public void addSceneClickListener(Consumer<SceneClick> listener) {
+        clickListeners.add(Objects.requireNonNull(listener));
+    }
+
+    public void removeSceneClickListener(Consumer<SceneClick> listener) {
+        clickListeners.remove(listener);
     }
 
     //==================
@@ -312,6 +351,22 @@ public abstract class RenderPanel extends JPanel {
         });
 
         MouseAdapter mouse = new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                // leave ordinary mouse handling free of geometry queries
+                if (clickListeners.isEmpty()) return;
+
+                int x = event.getX();
+                int y = event.getY();
+                Ray ray = rayAt(x, y);
+                if (ray == null) return;
+
+                Entity picked = visibleHits.pick(x, y, getWidth(), getHeight(), 0);
+                RayHit hit = Raycaster.pick(displayedScene, ray);
+                var click = new SceneClick(event, picked, ray, hit);
+                for (var listener : List.copyOf(clickListeners)) listener.accept(click);
+            }
+
             @Override
             public void mouseMoved(MouseEvent event) {
                 Entity previous = (pointer == null) ? null : pick(pointer.x, pointer.y);
@@ -364,8 +419,8 @@ public abstract class RenderPanel extends JPanel {
         String timing = String.format(Locale.ROOT, "%d FPS   %.2f ms", paintTimes.size(), stats.renderMillis());
         String size = front.getWidth() + " × " + front.getHeight();
         String view = String.format(Locale.ROOT, "%s   Q %d   %.1f° FOV", size, displayedScale, displayedFov);
-        var position = displayedCamera.position;
-        var angles = displayedCamera.getEulerDegrees();
+        var position = displayedScene.camera().position;
+        var angles = displayedScene.camera().getEulerDegrees();
         String location = String.format(
             Locale.ROOT,
             "Pos XYZ  %.2f  %.2f  %.2f",
@@ -645,6 +700,8 @@ public abstract class RenderPanel extends JPanel {
                 renderer.render(frame, next, viewportWidth, viewportHeight, true, false, nextHits);
                 double elapsed = (System.nanoTime() - start) / 1e6;
                 boolean refine = renderer.hasPendingTiles();
+                float frameNear = renderer.getNearPlaneDist();
+                float frameFar = renderer.getFarPlaneDist();
                 FrameStats measured = new FrameStats(
                     snapshotMillis,
                     elapsed,
@@ -669,7 +726,9 @@ public abstract class RenderPanel extends JPanel {
                             resolution.sample(elapsed + snapshotMillis, cameraFps);
                         }
                         if (refine) pending = true;
-                        displayedCamera = frame.camera();
+                        displayedScene = frame;
+                        displayedNear = frameNear;
+                        displayedFar = frameFar;
                         displayedScale = frameScale;
                         displayedFov = frameFov;
                         // publish the image and its hit map together on the event thread

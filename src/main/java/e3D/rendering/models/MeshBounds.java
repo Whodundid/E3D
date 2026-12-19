@@ -50,6 +50,32 @@ final class MeshBounds {
         return false;
     }
 
+    /** Intersect the ray intervals between each pair of parallel box faces. */
+    boolean intersects(Vector3 origin, Vector3 direction) {
+        double enter = 0;
+        double exit = Double.POSITIVE_INFINITY;
+        for (int axis = 0; axis < 3; axis++) {
+            double start = switch (axis) { case 0 -> origin.x; case 1 -> origin.y; default -> origin.z; };
+            double step = switch (axis) { case 0 -> direction.x; case 1 -> direction.y; default -> direction.z; };
+            double low = switch (axis) { case 0 -> minX; case 1 -> minY; default -> minZ; };
+            double high = switch (axis) { case 0 -> maxX; case 1 -> maxY; default -> maxZ; };
+
+            // a parallel ray never enters this slab if it starts outside
+            if (step == 0) {
+                if (start < low || start > high) return false;
+                continue;
+            }
+
+            double first = (low - start) / step;
+            double last = (high - start) / step;
+            enter = Math.max(enter, Math.min(first, last));
+            exit = Math.min(exit, Math.max(first, last));
+            if (enter > exit) return false;
+        }
+
+        return true;
+    }
+
     //==================
     // Internal Methods
     //==================

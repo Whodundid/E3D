@@ -45,12 +45,14 @@ try {
     Write-Host "Built $libraryJar"
     $testClasses = Join-Path $build 'test-classes'
     New-Item -ItemType Directory -Force -Path $testClasses | Out-Null
-    & $javac --release 17 -encoding UTF-8 -classpath $libraryJar -d $testClasses 'src/test/java/e3D/SceneTest.java' 'src/test/java/e3D/ScenePanelTest.java'
+    & $javac --release 17 -encoding UTF-8 -classpath $libraryJar -d $testClasses 'src/test/java/e3D/SceneTest.java' 'src/test/java/e3D/ScenePanelTest.java' 'src/test/java/e3D/RaycastTest.java'
     if ($LASTEXITCODE -ne 0) { throw 'Scene test compilation failed.' }
     & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.SceneTest (Join-Path $build 'cubes.png')
     if ($LASTEXITCODE -ne 0) { throw 'Scene test failed.' }
     & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.ScenePanelTest
     if ($LASTEXITCODE -ne 0) { throw 'Swing scene panel test failed.' }
+    & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.RaycastTest
+    if ($LASTEXITCODE -ne 0) { throw 'Raycast test failed.' }
 } finally {
     Pop-Location
 }

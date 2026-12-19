@@ -56,6 +56,11 @@ public class Model {
         return meshBounds != null && meshBounds.outside(transform);
     }
 
+    /** Tests a local ray against optional cached bounds before visiting individual faces. */
+    public boolean intersectsMeshBounds(Vector3 origin, Vector3 direction) {
+        return meshBounds == null || meshBounds.intersects(origin, direction);
+    }
+
     public Model copy() {
         Model out = new Model();
 
