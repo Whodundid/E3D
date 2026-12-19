@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Map;
 
+import e3D.RenderLayer;
 import e3D.math.Matrix4;
 import e3D.math.Vector3;
 import e3D.rendering.models.Model;
@@ -23,6 +24,8 @@ public class Entity {
     // Fields
     //========
 
+    /** A null layer inherits the parent assignment. Unassigned roots draw at order zero. */
+    private RenderLayer layer;
     private Entity parent;
     private List<Entity> children;
     private List<Entity> childView = List.of();
@@ -131,6 +134,7 @@ public class Entity {
         copy.rotation.set(rotation);
         copy.scale.set(scale);
         copy.hidden = hidden;
+        copy.layer = (layer == null) ? null : layer.snapshot();
         copy.texture = texture;
         copy.movementSpeed = movementSpeed;
         copy.rotationSpeed = rotationSpeed;
@@ -148,6 +152,7 @@ public class Entity {
     // Getters
     //=========
 
+    public final RenderLayer getLayer() { return layer; }
     public final Entity getParent() { return parent; }
     public final List<Entity> getChildren() { return childView; }
     public final Matrix4 getLocalTransform() { return Matrix4.makeTransform(this); }
@@ -169,6 +174,7 @@ public class Entity {
     // Setters
     //=========
 
+    public final void setLayer(RenderLayer val) { layer = val; }
     public void setPosition(float x, float y, float z) { position.set(x, y, z); }
     public void setScale(float x, float y, float z) { scale.set(x, y, z); }
     public void setScale(float s) { scale.set(s, s, s); }

@@ -22,7 +22,7 @@ See the [e3D roadmap](ROADMAP.md) for feature status and next steps.
 
 Working on the renderer? [Inside e3D](DEVELOPING.md) traces a frame through the classes, threads and caches and includes a debugger walkthrough.
 
-[Run the gallery](#run-the-gallery) · [Create entities](#create-entities) · [Entity hierarchy](#entity-hierarchy) · [Change a live scene](#change-a-live-scene) · [Embed in Swing](#embed-in-swing) · [Render a frame](#render-a-frame) · [Stream textures](#streaming-opaque-textures)
+[Run the gallery](#run-the-gallery) · [Create entities](#create-entities) · [Entity hierarchy](#entity-hierarchy) · [Rendering layers](#rendering-layers) · [Change a live scene](#change-a-live-scene) · [Embed in Swing](#embed-in-swing) · [Render a frame](#render-a-frame) · [Stream textures](#streaming-opaque-textures)
 
 A **model** describes what to draw. An **entity** gives the model a position, orientation, scale, name and properties. A **scene** holds a camera, an ordered list of entities, a background color and an animation flag. A **ScenePanel** displays that scene in Swing. A **PerspectiveRenderer** can also draw it directly into a `BufferedImage`.
 
@@ -35,7 +35,7 @@ From the e3D directory in PowerShell, build the library and launch [EntityGaller
 java -cp .e3D-build/e3D.jar examples/e3D/EntityGallery.java
 ```
 
-Hover over the orange cube, then the white diamond. Select **Spin cube** to watch the small white child cube orbit its orange parent. Hover over the child to see its own properties. Clear it to return to on-demand rendering. Click in the viewport before using WASD. **Settings** opens the shared scene controls.
+Hover over the orange cube, then the white diamond. Select **Spin cube** to watch the small white child cube orbit its orange parent. Hover over the child to see its own properties. Clear it to return to on-demand rendering. Click in the viewport before using WASD. **Settings → Layers** lets you toggle Solids, Route and waypoint, Particles, and Labels. Switch off Solids to hide the rotating cube, its satellite and the sphere together.
 
 To reproduce this image without opening a window, pass an output filename.
 
@@ -169,6 +169,35 @@ The tip is now approximately **(0, 2.8, -6)**. Its local position remains **(.8,
 - `getChildren()` provides a read-only view. Set `hidden` on a parent to hide the entire branch. Set `model.visible` to false to hide just that model and its model parts. Model visibility affects every entity sharing that model.
 - Each entity owns its hover properties. Give a mesh at least one property to make it pickable. A Swing pick returns the displayed snapshot. Its parent links stay within that snapshot.
 - Change links between updates on the Swing event thread. Call `panel.requestRender()` after edits in on-demand mode. For offscreen animation, call `grouped.update(seconds)` before each render. Updates visit parents before children and include hidden nodes.
+
+## Rendering layers
+
+Share an `e3D.RenderLayer` between entities to toggle their visibility together. Layer names are display labels. Two instances with the same name have independent controls. A layer is visible by default and its draw order defaults to zero.
+
+```java
+RenderLayer terrain = new RenderLayer("Terrain");
+RenderLayer tracks = new RenderLayer("Tracks");
+
+Entity surface = new Entity("Surface", new Sphere(1, Color.BLUE));
+surface.setPosition(0, 0, -4);
+surface.setLayer(terrain);
+
+Particles dot = Particles.dot(Particles.Shape.DIAMOND, 16, Color.WHITE);
+Entity track = new Entity("Track", dot);
+track.setPosition(0, 0, -6);
+track.setLayer(tracks);
+
+Scene scene = new Scene(new Camera(), List.of(surface, track));
+ScenePanel panel = new ScenePanel(scene);
+panel.setContinuousRendering(false);
+```
+
+At order zero the sphere hides the track behind it. Call `tracks.setOrder(1)` and `panel.requestRender()` to show the marker through the sphere. Use `tracks.setVisible(false)` to hide the group, then request another frame. Make Swing changes on the event thread. The standalone renderer reads the current settings on the next render call.
+
+- **Shared depth.** All groups with the same integer order share one depth buffer, including independent layers at zero and ordinary unassigned entities. Use this for objects that should occlude each other.
+- **Overlays.** Higher orders draw over lower orders regardless of distance. Negative orders draw before zero. Transparent samples blend over prior colors. Each additional occupied order clears depth and visits the scene again, so use the same order for groups that only need separate switches.
+- **Inheritance.** A child inherits its parent's layer until assigned its own. `setLayer(null)` resumes inheritance. An explicitly assigned child can remain visible on a different layer when the parent's layer is off. An entity's `hidden` flag always hides its entire subtree. Layer visibility leaves animation updates running.
+- **Controls.** `scene.layers()` lists distinct assigned layers, including hidden ones, in first encounter order. The `ScenePanel` settings dialog builds its controls when opened. Reopen it after adding groups or replacing the scene. The checkboxes and order spinners request a new frame automatically.
 
 ## Change a live scene
 

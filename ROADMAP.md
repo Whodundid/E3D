@@ -8,8 +8,8 @@ The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPI
 | 2 | Adaptive render resolution | Implemented for camera interaction, opt-in with idle restoration |
 | 3 | Frustum culling and bounding volumes | Implemented for opt-in triangle mesh boxes, enabled for Earth and Moon |
 | 4 | Scene graph and transformation hierarchy | Implemented. [Entity trees](README.md#entity-hierarchy) compose transforms and preserve independent picking |
-| 5 | Rendering layers | Next. Group visibility and control draw order |
-| 6 | World-space labels | Project anchors and respect depth |
+| 5 | Rendering layers | Implemented. [Rendering layers](README.md#rendering-layers) group visibility, share depth by order and support overlays |
+| 6 | World-space labels | Next. Project anchors and respect depth |
 | 7 | Raycasting and interaction API | Construct camera rays and identify geometry intersections |
 | 8 | Multithreaded rasterization | Partition pixel work and compare against single-thread output |
 | 9 | Geometry LOD | Select mesh detail by projected size |

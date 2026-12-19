@@ -45,6 +45,7 @@ public final class ScenePanelTest {
                 Entity group = new Entity("Group", null);
                 group.setPosition(2, 0, -4);
                 cube.setPosition(-2, 0, 0);
+                group.setLayer(new RenderLayer("Objects"));
                 group.addChild(cube);
                 cube.property("id", 1);
                 Scene scene = new Scene(new Camera(), List.of(group, cube));
@@ -57,6 +58,7 @@ public final class ScenePanelTest {
             await(() -> shows("red") && updates > 1, "initial frame");
             checkAdaptiveResolution();
             checkSceneAnimation();
+            checkLayerToggle();
             checkIndependentRates();
             SwingUtilities.invokeAndWait(this::checkFrameAndPressKey);
             await(() -> panel.getCamera().position.z < 0, "keyboard movement");
@@ -100,6 +102,22 @@ public final class ScenePanelTest {
             require(stats.fragments() > 0 && stats.renderMillis() > 0, "missing render statistics");
             require(!panel.isAdaptiveResolution(), "adaptive resolution must be opt-in");
         });
+    }
+
+    private void checkLayerToggle() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            panel.setContinuousRendering(false);
+            panel.getScene().layers().get(0).setVisible(false);
+            panel.requestRender();
+        });
+        await(() -> panel.pick(80, 60) == null, "hidden layer on demand");
+
+        SwingUtilities.invokeAndWait(() -> {
+            panel.getScene().layers().get(0).setVisible(true);
+            panel.requestRender();
+        });
+        await(() -> shows("red"), "restored layer on demand");
+        SwingUtilities.invokeAndWait(() -> panel.setContinuousRendering(true));
     }
 
     private void checkIndependentRates() throws Exception {

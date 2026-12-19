@@ -15,6 +15,7 @@ import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
+import e3D.RenderLayer;
 import e3D.Scene;
 import e3D.entity.Entity;
 import e3D.math.Vector3;
@@ -60,12 +61,20 @@ public final class EntityGallery {
         camera.position.set(0, 0, 6);
 
         List<Entity> entities = new ArrayList<>();
-        entities.add(spinningCube());
+        RenderLayer objects = new RenderLayer("Solids");
+        RenderLayer navigation = new RenderLayer("Route and waypoint");
+        RenderLayer particles = new RenderLayer("Particles");
+        RenderLayer labels = new RenderLayer("Labels", 1);
+
+        Entity cube = spinningCube();
+        cube.setLayer(objects);
+        entities.add(cube);
 
         Sphere sphere = new Sphere(.72f, new Color(68, 178, 255));
         Entity planet = new Entity("Sphere", sphere);
         planet.setPosition(2.6f, .6f, 0);
         planet.property("Radius", .72);
+        planet.setLayer(objects);
         entities.add(planet);
 
         Line3D route = new Line3D(new Color(90, 225, 198));
@@ -78,13 +87,16 @@ public final class EntityGallery {
         route.antiAlias = true;
         route.drawDots = true;
         route.dotSize = 9;
-        entities.add(new Entity("Route", route).property("Stops", route.points.size()));
+        Entity path = new Entity("Route", route).property("Stops", route.points.size());
+        path.setLayer(navigation);
+        entities.add(path);
 
         // the diamond is a separate entity so it has its own hover properties
         Particles marker = Particles.dot(Particles.Shape.DIAMOND, 23, Color.WHITE);
         Entity waypoint = new Entity("Waypoint", marker);
         waypoint.setPosition(0, -.7f, .05f);
         waypoint.property("ID", 42);
+        waypoint.setLayer(navigation);
         entities.add(waypoint);
 
         Vector3[] samples = {
@@ -102,11 +114,12 @@ public final class EntityGallery {
         Entity cluster = new Entity("Cloud", cloud);
         cluster.setPosition(0, .6f, 0);
         cluster.property("Samples", samples.length);
+        cluster.setLayer(particles);
         entities.add(cluster);
 
-        entities.add(label("Cube", -2.6f));
-        entities.add(label("Particles", 0));
-        entities.add(label("Sphere", 2.6f));
+        entities.add(label("Cube", -2.6f, labels));
+        entities.add(label("Particles", 0, labels));
+        entities.add(label("Sphere", 2.6f, labels));
 
         return new Scene(camera, entities, new Color(16, 24, 42));
     }
@@ -140,7 +153,7 @@ public final class EntityGallery {
         return cube;
     }
 
-    private static Entity label(String text, float x) {
+    private static Entity label(String text, float x, RenderLayer layer) {
         BufferedImage image = new BufferedImage(140, 32, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
         graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
@@ -152,6 +165,7 @@ public final class EntityGallery {
 
         Entity label = new Entity(text, new Billboard(image));
         label.setPosition(x, 1.82f, 0);
+        label.setLayer(layer);
         return label;
     }
 

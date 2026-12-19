@@ -10,8 +10,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.WeakHashMap;
 
+import e3D.RenderLayer;
 import e3D.Scene;
 import e3D.entity.Entity;
 import e3D.entity.EntityHits;
@@ -116,6 +118,7 @@ public class PerspectiveRenderer {
     
     private final TileCache tiles = new TileCache();
     private int tileLoadLimit = Integer.MAX_VALUE;
+    private final TreeSet<Integer> orders = new TreeSet<>();
     private final LineLayer lines = new LineLayer();
     private Entity owner;
     private EntityHits hits;
@@ -262,18 +265,65 @@ public class PerspectiveRenderer {
         
         if (hits != null) hits.begin(width, height);
         lines.begin(width, height);
-        int start = prepareBackground(camera, entities);
-        for (int i = 0; i < entities.size(); i++) {
-            Entity root = entities.get(i);
-            if (root.getParent() != null) continue;
-
-            // cached pixels belong only to the first root, never its moving children
-            boolean cached = i < start;
-            if (cached && root.getChildren().isEmpty()) continue;
-
-            renderTree(camera, root, null, cached);
+        orders.clear();
+        for (Entity root : entities) {
+            if (root.getParent() == null) collectOrders(root, null);
         }
 
+        // even an empty scene must clear the previous frame and invalidate its cache
+        int firstOrder = (orders.isEmpty()) ? 0 : orders.first();
+        int start = prepareBackground(camera, entities, firstOrder);
+        for (int order : orders) {
+            if (order != firstOrder) {
+                // keep color and pick owners where the upper layer has no coverage
+                lines.nextPass(depth);
+                Arrays.fill(depth, Float.POSITIVE_INFINITY);
+            }
+
+            for (int i = 0; i < entities.size(); i++) {
+                Entity root = entities.get(i);
+                if (root.getParent() != null) continue;
+
+                boolean cached = order == firstOrder && i < start;
+                if (cached && root.getChildren().isEmpty()) continue;
+
+                renderTree(camera, root, null, null, order, cached);
+            }
+
+            compositePass(camera);
+        }
+
+        tiles.finish(backgroundReady);
+
+        hits = null;
+
+        if (ssaa) {
+            Graphics2D g = canvas.createGraphics();
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(target, 0, 0, canvas.getWidth(), canvas.getHeight(), null);
+            g.dispose();
+        }
+    }
+
+    //==================
+    // Internal Methods
+    //==================
+
+    /** Discover only occupied orders so several visibility groups can share one depth pass. */
+    private void collectOrders(Entity node, RenderLayer inherited) {
+        if (node.hidden) return;
+
+        RenderLayer layer = (node.getLayer() == null) ? inherited : node.getLayer();
+        if (node.model != null && (layer == null || layer.isVisible())) {
+            orders.add((layer == null) ? 0 : layer.getOrder());
+        }
+
+        List<Entity> children = node.getChildren();
+        for (int i = 0; i < children.size(); i++) collectOrders(children.get(i), layer);
+    }
+
+    /** Finish blending before a higher order starts a fresh depth buffer. */
+    private void compositePass(Camera camera) {
         owner = null;
         lines.sort();
         // blending depends on order. center depth is an approximation for triangles
@@ -307,35 +357,20 @@ public class PerspectiveRenderer {
             }
         }
         pixelsDrawn += lines.compositeUntil(Double.NEGATIVE_INFINITY, pixels, depth, blend, hits);
-
-        tiles.finish(backgroundReady);
-
-        // do not retain model/texture references after a rebuild.
         translucent.clear();
         owner = null;
-        hits = null;
-
-        if (ssaa) {
-            Graphics2D g = canvas.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(target, 0, 0, canvas.getWidth(), canvas.getHeight(), null);
-            g.dispose();
-        }
     }
-    
-    //==================
-    // Internal Methods
-    //==================
-    
+
     /**
      * Returns the first entity still to draw. A repeated key lets us save the first
      * mesh on a stationary frame and reuse it on later frames. Restoring its depth
      * keeps objects behind that mesh hidden even when they move.
      */
-    private int prepareBackground(Camera camera, List<? extends Entity> entities) {
+    private int prepareBackground(Camera camera, List<? extends Entity> entities, int order) {
         Entity first = (entities.isEmpty()) ? null : entities.get(0);
         BackgroundKey key = null;
-        if (cacheBackground && first != null && first.getParent() == null && !first.hidden && canCache(first.model)) {
+        boolean eligible = cacheBackground && first != null && first.getParent() == null && !first.hidden;
+        if (eligible && inPass(first.getLayer(), order) && canCache(first.model)) {
             Object layer = (surface == null) ? null : surface.cacheKey(first);
             key = new BackgroundKey(
                 first,
@@ -391,13 +426,25 @@ public class PerspectiveRenderer {
      * first moves into the parent's coordinates and then into the world.
      * Keeping the full product preserves shear from nonuniform parent scale.
      */
-    private void renderTree(Camera camera, Entity node, Matrix4 parentWorld, boolean skipMesh) {
+    private void renderTree(
+        Camera camera,
+        Entity node,
+        Matrix4 parentWorld,
+        RenderLayer inherited,
+        int order,
+        boolean skipMesh
+    ){
         // hidden entities suppress the subtree, while an absent model is a transform group
         if (node.hidden) return;
 
+        // a child with an explicit layer can still need a hidden layer's transform
+        RenderLayer layer = (node.getLayer() == null) ? inherited : node.getLayer();
+        boolean draw = !skipMesh && node.model != null && inPass(layer, order);
+        if (!draw && node.getChildren().isEmpty()) return;
+
         Matrix4 local = node.getLocalTransform();
         Matrix4 world = (parentWorld == null) ? local : parentWorld.multiply(local);
-        if (!skipMesh && node.model != null) {
+        if (draw) {
             owner = node;
             renderModel(camera, node.model, world, node);
         }
@@ -405,7 +452,7 @@ public class PerspectiveRenderer {
         // model bounds exclude child entities, which can extend into the view independently
         List<Entity> children = node.getChildren();
         for (int i = 0; i < children.size(); i++) {
-            renderTree(camera, children.get(i), world, false);
+            renderTree(camera, children.get(i), world, layer, order, false);
         }
     }
 
@@ -1021,6 +1068,12 @@ public class PerspectiveRenderer {
     // Static Helper Methods
     //=======================
     
+    private static boolean inPass(RenderLayer layer, int order) {
+        if (layer == null) return order == 0;
+
+        return layer.isVisible() && layer.getOrder() == order;
+    }
+
     private static boolean canCache(Model model) {
         // lines and particles need their own per-frame sorting and picking data
         if (model == null || model instanceof Line3D || model instanceof Particles) return false;

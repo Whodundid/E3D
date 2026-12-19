@@ -1,10 +1,12 @@
 package e3D.swing;
 
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.event.KeyEvent;
+import java.util.List;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -14,10 +16,13 @@ import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
 import javax.swing.KeyStroke;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
+
+import e3D.RenderLayer;
 
 /** Live rendering options shared by all entities in a viewport. */
 @SuppressWarnings("serial")
@@ -96,6 +101,10 @@ public class SceneSettingsDialog extends JDialog {
         toggles.add(adaptive);
         options.add(toggles, BorderLayout.NORTH);
         options.add(sceneOptions, BorderLayout.CENTER);
+        if (panel instanceof ScenePanel viewport) {
+            var layers = viewport.getScene().layers();
+            if (!layers.isEmpty()) options.add(createLayerControls(layers), BorderLayout.SOUTH);
+        }
         body.add(options, BorderLayout.NORTH);
 
         JButton close = new JButton("Close");
@@ -114,6 +123,37 @@ public class SceneSettingsDialog extends JDialog {
     //==================
     // Internal Methods
     //==================
+
+    private JScrollPane createLayerControls(List<RenderLayer> layers) {
+        JPanel rows = new JPanel(new GridLayout(0, 2, 8, 4));
+        rows.add(new JLabel("Visible"));
+        rows.add(new JLabel("Draw order"));
+
+        for (RenderLayer layer : layers) {
+            JCheckBox visible = new JCheckBox(layer.getName(), layer.isVisible());
+            visible.addActionListener(event -> {
+                layer.setVisible(visible.isSelected());
+                panel.invalidateFrame();
+            });
+            rows.add(visible);
+
+            var range = new SpinnerNumberModel(layer.getOrder(), Integer.MIN_VALUE, Integer.MAX_VALUE, 1);
+            JSpinner order = new JSpinner(range);
+            order.setToolTipText("Equal orders share depth. Higher orders draw on top.");
+            order.addChangeListener(event -> {
+                layer.setOrder((int) order.getValue());
+                panel.invalidateFrame();
+            });
+            rows.add(order);
+        }
+
+        JScrollPane scroll = new JScrollPane(rows);
+        scroll.setBorder(BorderFactory.createTitledBorder("Layers"));
+        Dimension content = rows.getPreferredSize();
+        int height = Math.min(180, content.height + 32);
+        scroll.setPreferredSize(new Dimension(Math.min(400, content.width + 32), height));
+        return scroll;
+    }
 
     private JSpinner createScaleSpinner() {
         JSpinner spinner = new JSpinner(new SpinnerNumberModel(panel.getRenderScale(), 1, 120, 1));

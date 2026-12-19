@@ -14,6 +14,8 @@ import e3D.math.Vector3;
 import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
 import e3D.rendering.models.Cube;
+import e3D.rendering.models.Line3D;
+import e3D.rendering.models.Particles;
 
 /** Headless example compiled and run with the standalone library. */
 public final class SceneTest {
@@ -78,6 +80,8 @@ public final class SceneTest {
         renderer.setLightingEnabled(true);
         renderer.render(scene, image);
         ImageIO.write(image, "png", new File(args[0]));
+        checkLayers();
+        checkLayerPicking();
         checkHierarchy();
         checkTreeRendering();
         checkMeshCulling();
@@ -88,6 +92,110 @@ public final class SceneTest {
     //=======================
     // Static Helper Methods
     //=======================
+
+    private static void checkLayers() {
+        RenderLayer world = new RenderLayer("World");
+        RenderLayer markers = new RenderLayer("Markers");
+        Entity box = new Entity("Box", new Cube(Color.BLUE)).property("id", 1);
+        box.setPosition(0, 0, -4);
+        box.setLayer(world);
+
+        Entity group = new Entity("Group", null);
+        group.setPosition(0, 0, -5);
+        group.setLayer(markers);
+        Entity dot = new Entity(Particles.dot(Particles.Shape.RECTANGLE, 12, Color.RED));
+        dot.setPosition(0, 0, -1);
+        group.addChild(dot);
+        Scene scene = new Scene(new Camera(), List.of(box, group));
+
+        var renderer = new PerspectiveRenderer(128, 128);
+        renderer.setLightingEnabled(false);
+        renderer.setBackgroundCaching(true);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        EntityHits hits = new EntityHits();
+
+        // distinct groups share depth unless the caller explicitly separates their orders
+        for (int i = 0; i < 3; i++) renderer.render(scene, image);
+        require(renderer.trianglesDrawn == 0, "layered background cache");
+        require(image.getRGB(64, 64) == Color.BLUE.getRGB(), "shared depth across layers");
+
+        markers.setOrder(2);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(image.getRGB(64, 64) == Color.RED.getRGB(), "overlay over cached background");
+        require(hits.pick(64, 64, 128, 128, 0) == dot, "inherited overlay picking");
+        require(hits.pick(52, 64, 128, 128, 0) == box, "uncovered lower pick retained");
+
+        Entity frozen = group.snapshot();
+        markers.setOrder(-2);
+        renderer.render(scene, image);
+        require(image.getRGB(64, 64) == Color.BLUE.getRGB(), "negative order before first root");
+
+        markers.setVisible(false);
+        world.setVisible(false);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(image.getRGB(64, 64) == Color.BLACK.getRGB(), "hidden layers clear cache");
+        require(hits.pick(64, 64, 128, 128, 0) == null, "hidden layers clear hits");
+        require(frozen.getLayer().isVisible() && frozen.getLayer().getOrder() == 2, "snapshot layer");
+
+        world.setVisible(true);
+        box.hidden = true;
+        dot.setLayer(world);
+        require(scene.layers().equals(List.of(world, markers)), "distinct layer discovery");
+        renderer.render(scene, image);
+        require(image.getRGB(64, 64) == Color.RED.getRGB(), "explicit child layer overrides parent");
+        group.hidden = true;
+        renderer.render(scene, image);
+        require(image.getRGB(64, 64) == Color.BLACK.getRGB(), "hidden subtree overrides layer");
+    }
+
+    private static void checkLayerPicking() {
+        Line3D path = new Line3D(Color.GREEN);
+        path.lineWidth = 5;
+        path.addPoint(-1, 0, -3);
+        path.addPoint(1, 0, -3);
+        Entity line = new Entity("Path", path);
+
+        RenderLayer overlay = new RenderLayer("Overlay", 1);
+        Color tint = new Color(255, 0, 0, 128);
+        Entity marker = new Entity(Particles.dot(Particles.Shape.RECTANGLE, 12, tint));
+        marker.setLayer(overlay);
+        marker.setPosition(0, 0, -5);
+
+        var scene = new Scene(new Camera(), List.of(marker, line));
+        var renderer = new PerspectiveRenderer(128, 128);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        var hits = new EntityHits();
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        int mixed = PerspectiveRenderer.blend(tint.getRGB(), Color.GREEN.getRGB());
+        require(image.getRGB(64, 64) == mixed, "upper alpha blends over lower line");
+        require(hits.pick(64, 64, 128, 128, 0) == marker, "translucent overlay owner");
+
+        marker.model = Particles.dot(Particles.Shape.RECTANGLE, 12, Color.WHITE);
+        renderer.render(scene, image);
+        var lines = renderer.getLineHits();
+        require(lines.pick(64, 64, 128, 128, 0) == null, "covered lower line hidden");
+        require(lines.pick(44, 64, 128, 128, 0) == line, "exposed lower line retained");
+
+        overlay.setVisible(false);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 64, 128, 128, 0) == line, "line revealed by layer toggle");
+
+        // a transparent stroke on a higher order wins picking even at a greater world depth
+        var stroke = new Line3D(tint);
+        stroke.lineWidth = 3;
+        stroke.addPoint(0, -1, -7);
+        stroke.addPoint(0, 1, -7);
+        Entity upper = new Entity("Upper", stroke);
+        upper.setLayer(new RenderLayer("Stroke", 3));
+        overlay.setVisible(true);
+        marker.setPosition(1, 0, -5);
+
+        scene = new Scene(new Camera(), List.of(upper, line, marker));
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 64, 128, 128, 0) == upper, "top stroke owner");
+        require(renderer.getLineHits().pick(64, 64, 128, 128, 0) == upper, "top stroke hit");
+        require(renderer.getLineHits().pick(44, 64, 128, 128, 0) == line, "three-pass line hit");
+    }
 
     private static void checkHierarchy() {
         Entity root = new Entity("Root", null);

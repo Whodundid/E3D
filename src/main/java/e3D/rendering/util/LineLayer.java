@@ -23,11 +23,13 @@ public final class LineLayer {
     //========
 
     private final List<Sample> samples = new ArrayList<>();
+    private final List<Sample> lowerLines = new ArrayList<>();
     private int[] slots = new int[0];
     private int width;
     private int height;
     private int start;
     private int cursor;
+    private int drawnSamples;
     private int color;
     private double opacity;
     private boolean smooth;
@@ -40,8 +42,23 @@ public final class LineLayer {
     public void begin(int width, int height) {
         this.width = width;
         this.height = height;
+        lowerLines.clear();
         samples.clear();
         cursor = 0;
+        drawnSamples = 0;
+    }
+
+    /** Carry visible line hits forward before the renderer clears this order's depth. */
+    public void nextPass(float[] depth) {
+        discardCoveredLines(depth);
+        for (int i = 0; i < drawnSamples; i++) {
+            Sample sample = samples.get(i);
+            if (sample.depth <= depth[sample.index]) lowerLines.add(sample);
+        }
+
+        samples.clear();
+        cursor = 0;
+        drawnSamples = 0;
     }
 
     public void beginStrip(Line3D model, Entity entity) {
@@ -141,6 +158,9 @@ public final class LineLayer {
                 depth[index] = sample.depth;
             }
 
+            // compact successful samples behind the cursor without allocating per-pixel hit records
+            if (drawnSamples != cursor - 1) samples.set(drawnSamples, sample);
+            drawnSamples++;
             if (hits != null) hits.mark(index, sample.owner);
             drawn++;
         }
@@ -150,10 +170,15 @@ public final class LineLayer {
 
     public LineHits snapshot(float[] depth) {
         List<LineHits.Hit> hits = new ArrayList<>();
-        for (Sample sample : samples) {
+        discardCoveredLines(depth);
+        for (Sample sample : lowerLines) {
             int index = sample.index;
+            hits.add(new LineHits.Hit(index % width, index / width, sample.depth, sample.owner));
+        }
 
-            // opaque geometry can hide a line even when drawn later in the frame
+        for (int i = 0; i < drawnSamples; i++) {
+            Sample sample = samples.get(i);
+            int index = sample.index;
             if (sample.depth > depth[index]) continue;
 
             hits.add(new LineHits.Hit(index % width, index / width, sample.depth, sample.owner));
@@ -165,6 +190,16 @@ public final class LineLayer {
     //==================
     // Internal Methods
     //==================
+
+    private void discardCoveredLines(float[] depth) {
+        if (lowerLines.isEmpty()) return;
+
+        // strips are complete. reuse their scratch slots to mark the top order's lines,
+        // including blended strokes that leave the opaque depth buffer untouched.
+        for (int i = 0; i < drawnSamples; i++) slots[samples.get(i).index] = 1;
+        lowerLines.removeIf(sample -> slots[sample.index] != 0 || depth[sample.index] < Float.POSITIVE_INFINITY);
+        for (int i = 0; i < drawnSamples; i++) slots[samples.get(i).index] = 0;
+    }
 
     private void recordSample(int index, float depth, int alpha) {
         int slot = slots[index] - 1;
