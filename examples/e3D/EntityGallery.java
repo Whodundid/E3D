@@ -1,7 +1,6 @@
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
@@ -21,11 +20,11 @@ import e3D.entity.Entity;
 import e3D.math.Vector3;
 import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
-import e3D.rendering.models.Billboard;
 import e3D.rendering.models.Cube;
 import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.Sphere;
+import e3D.rendering.models.WorldLabel;
 import e3D.swing.ScenePanel;
 import e3D.swing.SceneSettingsDialog;
 
@@ -64,7 +63,7 @@ public final class EntityGallery {
         RenderLayer objects = new RenderLayer("Solids");
         RenderLayer navigation = new RenderLayer("Route and waypoint");
         RenderLayer particles = new RenderLayer("Particles");
-        RenderLayer labels = new RenderLayer("Labels", 1);
+        RenderLayer labels = new RenderLayer("Labels");
 
         Entity cube = spinningCube();
         cube.setLayer(objects);
@@ -98,6 +97,18 @@ public final class EntityGallery {
         waypoint.property("ID", 42);
         waypoint.setLayer(navigation);
         entities.add(waypoint);
+
+        // keep the caption a fixed distance below the moving marker as the camera zooms
+        Font captionFont = new Font(Font.SANS_SERIF, Font.BOLD, 13);
+        Color captionColor = new Color(144, 239, 222);
+        Color plate = new Color(26, 46, 63, 220);
+        var caption = new WorldLabel("Waypoint 42", captionFont, captionColor, plate, 5);
+        caption.setPlacement(WorldLabel.Placement.BELOW);
+        caption.setOffset(0, 18);
+        Entity captionEntity = new Entity("Waypoint label", caption);
+        captionEntity.setLayer(labels);
+        captionEntity.property("ID", 42);
+        waypoint.addChild(captionEntity);
 
         Vector3[] samples = {
             new Vector3(-.35f, 0, 0),
@@ -154,16 +165,8 @@ public final class EntityGallery {
     }
 
     private static Entity label(String text, float x, RenderLayer layer) {
-        BufferedImage image = new BufferedImage(140, 32, BufferedImage.TYPE_INT_ARGB);
-        var graphics = image.createGraphics();
-        graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        graphics.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 17));
-        graphics.setColor(Color.WHITE);
-        int width = graphics.getFontMetrics().stringWidth(text);
-        graphics.drawString(text, (image.getWidth() - width) / 2, 22);
-        graphics.dispose();
-
-        Entity label = new Entity(text, new Billboard(image));
+        Font font = new Font(Font.SANS_SERIF, Font.BOLD, 17);
+        Entity label = new Entity(text, new WorldLabel(text, font, Color.WHITE));
         label.setPosition(x, 1.82f, 0);
         label.setLayer(layer);
         return label;

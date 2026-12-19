@@ -1,6 +1,7 @@
 package e3D;
 
 import java.awt.Color;
+import java.awt.Font;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.util.Arrays;
@@ -16,6 +17,7 @@ import e3D.rendering.camera.Camera;
 import e3D.rendering.models.Cube;
 import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Particles;
+import e3D.rendering.models.WorldLabel;
 
 /** Headless example compiled and run with the standalone library. */
 public final class SceneTest {
@@ -80,6 +82,9 @@ public final class SceneTest {
         renderer.setLightingEnabled(true);
         renderer.render(scene, image);
         ImageIO.write(image, "png", new File(args[0]));
+        checkWorldLabels();
+        checkLabelDepth();
+        checkLabelEdges();
         checkLayers();
         checkLayerPicking();
         checkHierarchy();
@@ -92,6 +97,132 @@ public final class SceneTest {
     //=======================
     // Static Helper Methods
     //=======================
+
+    private static void checkWorldLabels() {
+        var font = new Font(Font.SANS_SERIF, Font.PLAIN, 14);
+        var label = new WorldLabel("A", font, Color.WHITE, Color.BLUE, 4);
+        label.setPlacement(WorldLabel.Placement.RIGHT);
+        label.setOffset(6, -2);
+        Entity caption = new Entity("Caption", label);
+        Entity parent = new Entity("Parent", null);
+        parent.addChild(caption);
+        parent.setPosition(0, 0, -3);
+        parent.setScale(2);
+        parent.setRotationDegrees(0, 0, 90);
+
+        var renderer = new PerspectiveRenderer(160, 120);
+        var image = new BufferedImage(160, 120, BufferedImage.TYPE_INT_ARGB);
+        var hits = new EntityHits();
+        var scene = new Scene(new Camera(), List.of(parent));
+        BufferedImage original = label.texture;
+
+        // a rotation and scale on the parent move the anchor but leave the caption upright
+        for (int distance : new int[] { 3, 9 }) {
+            parent.setPosition(0, 0, -distance);
+            renderer.render(scene, image, 160, 120, true, false, hits);
+            require(hits.pick(85, 58, 160, 120, 0) == null, "label gap");
+            require(hits.pick(86, 58, 160, 120, 0) == caption, "right placement");
+            require(hits.pick(86 + label.width, 58, 160, 120, 0) == null, "constant width");
+            require(label.texture == original, "stable label texture");
+        }
+
+        // rotating the child's local x axis into world y moves the caption upward
+        caption.setPosition(.5f, 0, 0);
+        renderer.render(scene, image, 160, 120, true, false, hits);
+        require(hits.pick(86, 42, 160, 120, 0) == caption, "parent transform applied");
+        caption.setPosition(0, 0, 0);
+
+        // half-resolution rendering preserves the same offset in panel coordinates
+        var reduced = new BufferedImage(80, 60, BufferedImage.TYPE_INT_ARGB);
+        renderer.render(scene, reduced, 160, 120, true, false, hits);
+        require(hits.pick(86, 58, 160, 120, 0) == caption, "scaled label hit");
+        require(hits.pick(84, 58, 160, 120, 0) == null, "scaled label gap");
+
+        WorldLabel updated = label.withText("Track 42\n90° E");
+        require(updated.width > label.width && updated.height > label.height, "multiline bounds");
+        require(updated.getPlacement() == label.getPlacement() && updated.getOffsetX() == 6, "text update placement");
+        require(label.texture == original && updated.texture != original, "independent text update");
+        require(label.withText("A") == label && label.copy().texture == original, "reuse unchanged text");
+        caption.model = updated;
+        renderer.render(scene, image, 160, 120, true, false, hits);
+        require(hits.pick(86 + label.width, 58, 160, 120, 0) == caption, "updated width");
+
+        parent.setPosition(0, 0, 2);
+        renderer.render(scene, image);
+        require(renderer.pixelsDrawn == 0, "label behind camera");
+    }
+
+    private static void checkLabelEdges() {
+        var renderer = new PerspectiveRenderer(128, 128);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        var hits = new EntityHits();
+        var marker = Particles.dot(Particles.Shape.RECTANGLE, 8, Color.BLUE);
+        var foreground = new Entity(marker);
+        foreground.setPosition(0, 0, -2);
+
+        var font = new Font(Font.SANS_SERIF, Font.BOLD, 16);
+        var label = new WorldLabel("Label", font, Color.WHITE, Color.RED, 4);
+        var caption = new Entity(label);
+        caption.setPosition(0, 0, -4);
+        var scene = new Scene(new Camera(), List.of(caption, foreground));
+
+        // an object covering the anchor should obscure only overlapping pixels
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 64, 128, 128, 0) == foreground, "anchor occluded");
+        require(hits.pick(76, 64, 128, 128, 0) == caption, "label edge still visible");
+
+        label.setPlacement(WorldLabel.Placement.ABOVE);
+        label.setOffset(0, -5);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 58, 128, 128, 0) == caption, "above lower edge");
+        require(hits.pick(64, 59, 128, 128, 0) == null, "above gap");
+
+        label.setPlacement(WorldLabel.Placement.BELOW);
+        label.setOffset(0, 5);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 69, 128, 128, 0) == caption, "below upper edge");
+        require(hits.pick(64, 68, 128, 128, 0) == null, "below gap");
+
+        // the right edge of a left-placed label is eight pixels into the viewport
+        label.setPlacement(WorldLabel.Placement.LEFT);
+        label.setOffset(-56, 0);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(0, 64, 128, 128, 0) == caption, "clipped left edge");
+        require(hits.pick(8, 64, 128, 128, 0) == null, "left gap");
+    }
+
+    private static void checkLabelDepth() {
+        var renderer = new PerspectiveRenderer(128, 128);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        var hits = new EntityHits();
+        var box = new Entity("Box", new Cube(Color.BLUE)).property("id", 1);
+        var label = new WorldLabel("XYZ", new Font(Font.SANS_SERIF, Font.BOLD, 14), Color.WHITE);
+        var caption = new Entity("Caption", label);
+        var scene = new Scene(new Camera(), List.of(caption, box));
+        box.setPosition(0, 0, -2);
+        caption.setPosition(0, 0, -4);
+        renderer.setLightingEnabled(false);
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(hits.pick(64, 64, 128, 128, 0) == box, "occluded label");
+
+        // find the actual ink so the test is independent of the installed fonts
+        for (int y = 0; y < label.height; y++) {
+            for (int x = 0; x < label.width; x++) {
+                if ((label.texture.getRGB(x, y) >>> 24) == 0) continue;
+
+                int column = 64 - label.width / 2 + x;
+                int row = 64 - label.height / 2 + y;
+                require(hits.pick(column, row, 128, 128, 0) == box, "hidden glyph not pickable");
+                caption.setLayer(new RenderLayer("Labels", 1));
+                renderer.render(scene, image, 128, 128, true, false, hits);
+                require(hits.pick(column, row, 128, 128, 0) == caption, "overlay glyph hit");
+                int left = 64 - label.width / 2;
+                require(hits.pick(left, row, 128, 128, 0) == box, "transparent padding passes through");
+                return;
+            }
+        }
+        throw new AssertionError("No visible glyphs");
+    }
 
     private static void checkLayers() {
         RenderLayer world = new RenderLayer("World");

@@ -25,6 +25,7 @@ import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Model;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.Triangle;
+import e3D.rendering.models.WorldLabel;
 import e3D.rendering.util.LineHits;
 import e3D.rendering.util.LineLayer;
 import e3D.rendering.util.BackgroundKey;
@@ -831,6 +832,20 @@ public class PerspectiveRenderer {
         int w = Math.max(1, (int) Math.round(particles.width * pixelScale));
         int h = Math.max(1, (int) Math.round(particles.height * pixelScale));
         
+        // place the rectangle after projection so zoom and parent scale only move the anchor.
+        // compensate for integer centering on odd dimensions at the top and left edges.
+        if (particles instanceof WorldLabel label) {
+            x += label.getOffsetX() * pixelScale;
+            y += label.getOffsetY() * pixelScale;
+            switch (label.getPlacement()) {
+                case ABOVE -> y -= h - h / 2;
+                case BELOW -> y += h / 2;
+                case LEFT -> x -= w - w / 2;
+                case RIGHT -> x += w / 2;
+                case CENTER -> {}
+            }
+        }
+
         // snap to a pixel grid so a one-pixel marker never disappears between samples
         if (x < -w || y < -h || x > width + w || y > height + h) return;
         

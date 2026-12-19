@@ -9,8 +9,8 @@ The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPI
 | 3 | Frustum culling and bounding volumes | Implemented for opt-in triangle mesh boxes, enabled for Earth and Moon |
 | 4 | Scene graph and transformation hierarchy | Implemented. [Entity trees](README.md#entity-hierarchy) compose transforms and preserve independent picking |
 | 5 | Rendering layers | Implemented. [Rendering layers](README.md#rendering-layers) group visibility, share depth by order and support overlays |
-| 6 | World-space labels | Next. Project anchors and respect depth |
-| 7 | Raycasting and interaction API | Construct camera rays and identify geometry intersections |
+| 6 | World-space labels | Implemented. [WorldLabel](README.md#world-space-labels) supports multiline text, screen offsets, depth and picking |
+| 7 | Raycasting and interaction API | Next. Construct camera rays and identify geometry intersections |
 | 8 | Multithreaded rasterization | Partition pixel work and compare against single-thread output |
 | 9 | Geometry LOD | Select mesh detail by projected size |
 | 10 | Orthographic projection | Support parallel views with distance-independent scale |

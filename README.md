@@ -22,7 +22,7 @@ See the [e3D roadmap](ROADMAP.md) for feature status and next steps.
 
 Working on the renderer? [Inside e3D](DEVELOPING.md) traces a frame through the classes, threads and caches and includes a debugger walkthrough.
 
-[Run the gallery](#run-the-gallery) · [Create entities](#create-entities) · [Entity hierarchy](#entity-hierarchy) · [Rendering layers](#rendering-layers) · [Change a live scene](#change-a-live-scene) · [Embed in Swing](#embed-in-swing) · [Render a frame](#render-a-frame) · [Stream textures](#streaming-opaque-textures)
+[Run the gallery](#run-the-gallery) · [Create entities](#create-entities) · [World-space labels](#world-space-labels) · [Entity hierarchy](#entity-hierarchy) · [Rendering layers](#rendering-layers) · [Change a live scene](#change-a-live-scene) · [Embed in Swing](#embed-in-swing) · [Render a frame](#render-a-frame) · [Stream textures](#streaming-opaque-textures)
 
 A **model** describes what to draw. An **entity** gives the model a position, orientation, scale, name and properties. A **scene** holds a camera, an ordered list of entities, a background color and an animation flag. A **ScenePanel** displays that scene in Swing. A **PerspectiveRenderer** can also draw it directly into a `BufferedImage`.
 
@@ -35,7 +35,7 @@ From the e3D directory in PowerShell, build the library and launch [EntityGaller
 java -cp .e3D-build/e3D.jar examples/e3D/EntityGallery.java
 ```
 
-Hover over the orange cube, then the white diamond. Select **Spin cube** to watch the small white child cube orbit its orange parent. Hover over the child to see its own properties. Clear it to return to on-demand rendering. Click in the viewport before using WASD. **Settings → Layers** lets you toggle Solids, Route and waypoint, Particles, and Labels. Switch off Solids to hide the rotating cube, its satellite and the sphere together.
+Hover over the orange cube, the white diamond and its Waypoint 42 caption. Select **Spin cube** to watch the small white child cube orbit its orange parent. Hover over the child to see its own properties. Clear it to return to on-demand rendering. Click in the viewport before using WASD. **Settings → Layers** lets you toggle Solids, Route and waypoint, Particles, and Labels. Switch off Solids to hide the rotating cube, its satellite and the sphere together.
 
 To reproduce this image without opening a window, pass an output filename.
 
@@ -130,7 +130,38 @@ entities.add(flag);
 
 Particle positions are local world coordinates. Widths, heights, dot diameters and line widths are viewport pixels. Choose `ELLIPSE`, `RECTANGLE`, `DIAMOND` or `GAUSSIAN`. A cloud shares one entity and one set of properties. Use individual dot entities when every sample needs its own identity.
 
-A billboard faces the camera. Use `new Billboard(image)` for a `BufferedImage` at its original pixel size, or `new Billboard(128, 32, image)` to choose dimensions. The gallery's `label` method draws text into a transparent image and uses it as a billboard.
+A billboard faces the camera. Use `new Billboard(image)` for a `BufferedImage` at its original pixel size, or `new Billboard(128, 32, image)` to choose dimensions.
+
+### World-space labels
+
+Create an `e3D.rendering.models.WorldLabel` with a string to get white text on a transparent background. Attach its entity to the `stop` from the path example to follow the marker. The child origin is the anchor. Its text stays upright as the camera turns.
+
+```java
+Font font = new Font(Font.SANS_SERIF, Font.BOLD, 14);
+Color plate = new Color(15, 30, 45, 210);
+WorldLabel label = new WorldLabel("Stop 42\n90° E", font, Color.WHITE, plate, 4);
+label.setPlacement(WorldLabel.Placement.ABOVE);
+label.setOffset(0, -14);
+
+Entity caption = new Entity("Stop caption", label);
+caption.property("Stop ID", 42);
+stop.addChild(caption);
+```
+
+- Choose `CENTER` (default), `ABOVE`, `BELOW`, `LEFT` or `RIGHT`. Offsets are in viewport pixels, positive right and down. The example places the bottom of the label 14 pixels above the marker center.
+- To anchor a standalone label, set the caption's position and add it as a scene root. Font size stays constant as camera distance changes. Lowering render resolution can soften text.
+- The label shares depth with other geometry at the same draw order. Each pixel uses the anchor's depth. Opaque objects can hide part or all of the label. Leave space around the marker to avoid an exact depth tie. For an overlay, assign the caption a [higher render order](#rendering-layers).
+- A null plate leaves transparent pixels open to picking the objects underneath. A colored plate makes the whole rectangle pickable where its alpha is nonzero. The caption has its own entity properties.
+
+To update text on a live Swing scene, replace the model on the event thread and request a frame. The replacement keeps styling, placement and offsets. Unchanged text reuses the existing model.
+
+```java
+SwingUtilities.invokeLater(() -> {
+    WorldLabel current = (WorldLabel) caption.model;
+    caption.model = current.withText("Stop 42\n91° E");
+    panel.requestRender();
+});
+```
 
 ### Use your own mesh or texture
 
@@ -408,7 +439,7 @@ The renderer tests the box against all six view boundaries on each draw. Movemen
 | --- | --- |
 | `e3D` and `e3D.entity` | Scene, entities, transforms, metadata and hit testing |
 | `e3D.rendering` and `e3D.rendering.camera` | CPU renderer and unrestricted camera |
-| `e3D.rendering.models` | Meshes, cubes, spheres, particles, lines and billboards |
+| `e3D.rendering.models` | Meshes, cubes, spheres, particles, lines, billboards and world labels |
 | `e3D.swing` | ScenePanel and the shared Swing render loop |
 | `e3D.math` | Matrices, vectors, vertices and quaternions |
 | `e3D.obj` | OBJ, material and texture loading |

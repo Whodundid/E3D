@@ -6,7 +6,7 @@ import java.util.Objects;
 import e3D.math.Vector3;
 
 /** One camera-facing marker per local sample. Sizes are full diameters in viewport pixels. */
-public sealed class Particles extends Model permits Billboard {
+public sealed class Particles extends Model permits Billboard, WorldLabel {
 
     //==============================
     // Static Classes/Enums/Records
