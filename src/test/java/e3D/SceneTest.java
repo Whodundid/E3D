@@ -17,6 +17,7 @@ import e3D.rendering.models.Cube;
 import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.WorldLabel;
+import e3D.rendering.PanoramicSky;
 import e3D.rendering.PerspectiveRenderer;
 
 /** Headless example compiled and run with the standalone library. */
@@ -88,6 +89,7 @@ public final class SceneTest {
         checkLayers();
         checkLayerPicking();
         checkLinePatterns();
+        checkPanoramicSky();
         checkStrokeGeometry();
         checkHierarchy();
         checkTreeRendering();
@@ -279,6 +281,59 @@ public final class SceneTest {
         group.hidden = true;
         renderer.render(scene, image);
         require(image.getRGB(64, 64) == Color.BLACK.getRGB(), "hidden subtree overrides layer");
+    }
+
+    private static void checkPanoramicSky() {
+        var source = new BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < 2; y++) {
+            source.setRGB(0, y, Color.RED.getRGB());
+            source.setRGB(1, y, Color.GREEN.getRGB());
+            source.setRGB(2, y, Color.GREEN.getRGB());
+            source.setRGB(3, y, Color.BLUE.getRGB());
+        }
+
+        var sky = new PanoramicSky(source);
+        source.setRGB(1, 0, 0);
+        var camera = new Camera();
+        var renderer = new PerspectiveRenderer(9, 9);
+        var image = new BufferedImage(9, 9, BufferedImage.TYPE_INT_ARGB);
+        var animation = new SceneAnimation();
+        var scene = new Scene(camera, List.of(), Color.BLACK, animation, sky);
+        renderer.render(scene, image);
+        require(image.getRGB(4, 4) == Color.GREEN.getRGB(), "copied panorama center");
+        int[] first = image.getRGB(0, 0, 9, 9, null, 0, 9);
+        camera.position.set(4, 5, 6);
+        renderer.render(scene, image);
+        require(Arrays.equals(first, image.getRGB(0, 0, 9, 9, null, 0, 9)), "sky translation");
+
+        var rotated = sky.withRotationDegrees(0, 180, 0);
+        renderer.render(new Scene(camera, List.of(), Color.BLACK, animation, rotated), image);
+        Color seam = new Color(image.getRGB(4, 4));
+        require(Math.abs(seam.getRed() - seam.getBlue()) <= 2 && seam.getRed() > 120, "longitude seam");
+
+        var tinted = sky.withBrightness(.5).withTint(new Color(255, 128, 255)).withOpacity(.5);
+        renderer.render(new Scene(camera, List.of(), Color.BLACK, animation, tinted), image);
+        require(image.getRGB(4, 4) == new Color(0, 32, 0).getRGB(), "sky appearance");
+
+        Color[] colors = { Color.RED, Color.BLUE, Color.GREEN, Color.YELLOW, Color.CYAN, Color.WHITE };
+        var faces = new BufferedImage[6];
+        for (int i = 0; i < faces.length; i++) {
+            faces[i] = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            faces[i].setRGB(0, 0, colors[i].getRGB());
+        }
+
+        var cube = PanoramicSky.cubemap(faces[0], faces[1], faces[2], faces[3], faces[4], faces[5]);
+        var directions = new Vector3[] {
+            new Vector3(1, 0, 0), new Vector3(-1, 0, 0),
+            new Vector3(0, 1, 0), new Vector3(0, -1, 0),
+            new Vector3(0, 0, 1), new Vector3(0, 0, -1)
+        };
+        for (int i = 0; i < directions.length; i++) {
+            Vector3 up = (directions[i].y == 0) ? new Vector3(0, 1, 0) : new Vector3(0, 0, 1);
+            camera.setOrientationLook(directions[i], up, 0);
+            renderer.render(new Scene(camera, List.of(), Color.BLACK, animation, cube), image);
+            require(image.getRGB(4, 4) == colors[i].getRGB(), "cube direction " + i);
+        }
     }
 
     private static void checkLinePatterns() {

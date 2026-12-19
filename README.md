@@ -590,6 +590,26 @@ The octree places face centers in spatial octants. The bounding volume hierarchy
 
 Use `model.rebuildMeshBounds()` to refresh an active hierarchy after geometry edits. `model.clearMeshBounds()` drops both bounds and index. After clearing, call `rebuildMeshIndex` to opt back in. Build before sharing a mesh with the render worker. Small meshes or views showing the entire mesh may be faster with only a box.
 
+### Panoramic backgrounds
+
+Use a 2:1 equirectangular `BufferedImage` spanning 360° horizontally and 180° vertically. The center faces −Z, the right quarter faces +X and the top is +Y. The seam wraps behind the default camera.
+
+```java
+import e3D.rendering.PanoramicSky;
+
+PanoramicSky sky = new PanoramicSky(starTexture)
+    .withRotationDegrees(0, -45, 24)
+    .withBrightness(.85)
+    .withTint(Color.WHITE)
+    .withOpacity(1);
+
+Scene scene = new Scene(camera, entities, Color.BLACK, new SceneAnimation(), sky);
+```
+
+For six equal square images use `PanoramicSky.cubemap(right, left, top, bottom, back, front)` in +X, −X, +Y, −Y, +Z, −Z order. Supply outward views from the cube center. Side faces have +Y at the top. The top and bottom faces have +Z and −Z at their top edges respectively. Bilinear filtering clamps within each face.
+
+Both forms copy the supplied pixels once. Reuse the sky across frames. Each `with` method returns a new sky sharing the pixel data. Rotation takes pitch, yaw and roll in degrees around X, Y and Z. Brightness multiplies RGB, tint multiplies color and alpha, and opacity ranges from 0 to 1. The camera can turn and zoom without translating the sky. Sky pixels never own picks or write depth.
+
 ### Procedural skies
 
 Pass an immutable `Scene.Sky` as the fifth scene argument. Existing constructors keep the flat background. The renderer clears to the background color and calls the sky before geometry on a cache miss. Write packed ARGB into the supplied raster. Leave pixels untouched to retain the clear color. Sky pixels never set depth or pick ownership. Override `Sky.composite` to tint distant opaque geometry after the first depth pass. Its read-only depth array contains projected values from −1 to +1 and positive infinity for uncovered pixels.

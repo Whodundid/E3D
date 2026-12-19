@@ -20,12 +20,13 @@ The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPI
 ## Additional implemented features
 
 - [Octrees and bounding volume hierarchies](README.md#triangle-spatial-indexes) for mesh frustum culling and ray queries.
+- [Panoramic backgrounds](README.md#panoramic-backgrounds) from equirectangular images and six-face cubemaps.
 - [Procedural skies](README.md#procedural-skies) for camera-dependent backgrounds such as the globe atmosphere.
 
 ## Additional candidates
 
 - Import glTF and GLB alongside OBJ. Add keyframes, interpolation and animation timelines.
-- Add directional, point and spot lights, distance fog and panoramic skyboxes.
+- Add directional, point and spot lights and distance fog.
 - Explore section planes, multiple viewports and distance, angle and area tools.
 - Build screenshot and video export on the [existing offscreen render path](README.md#render-a-frame).
 - Evaluate scene-wide indexing of moving entities and custom render passes for application extensions.

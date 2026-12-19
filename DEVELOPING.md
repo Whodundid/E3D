@@ -259,6 +259,12 @@ The render thread takes stripe zero. Other stripes use a shared daemon pool with
 4. `intersect` solves `origin + t × direction = A + u × (B − A) + v × (C − A)`. A point lies inside when the three weights `(1 − u − v, u, v)` are nonnegative. They also interpolate texture coordinates. The inverse transpose carries the face normal back to world space, and a reflection reverses its sign.
 5. `pick` considers facing and layer order. `cast` compares only distance. `castAll` retains every hit before sorting. The queries scan surviving faces synchronously. Keep shared mesh data stable while a frame is displayed and use the hit map for routine mouse movement.
 
+## Panoramic backgrounds
+
+[PanoramicSky.paint](src/main/java/e3D/rendering/PanoramicSky.java#L98) unprojects pixel centers using the two projection scales and a forward depth of one. The transposed rotation of view × sky orientation maps those rays into the texture's frame. Translation drops out. A longitude/latitude map uses interpolated arctangents and wraps horizontally. [Cubemaps](src/main/java/e3D/rendering/PanoramicSky.java#L206) divide the other two coordinates by the dominant component. No per-pixel vectors are allocated.
+
+JarLauncher loads a subsampled panorama on a Swing worker. EarthAtmosphere paints the panorama first, then transmits its color through the same limb glow and altitude fade applied to distant opaque surfaces. At minimum clearance the solid sky can skip panorama sampling.
+
 ## Procedural backgrounds
 
 [Scene.Sky.paint](src/main/java/e3D/Scene.java#L38) receives a cleared color buffer and copies of the view and projection matrices. The painter travels with the Swing snapshot and participates in the first mesh's cache key. The renderer restores sky and mesh colors together on a cache hit. JarLauncher's `EarthAtmosphere` projects the planet center into view space, estimates the closest approach of each forward pixel ray and blends the limb glow into a sky gradient as altitude falls. [Scene.Sky.composite](src/main/java/e3D/Scene.java#L45) runs after the first opaque pass, including on cache hits. The globe compares surface depth with the projected depth at closest approach. Distant opaque geometry transmits through the glow while nearer geometry remains clear. This approximates scattering at the limb. Translucent geometry and higher rendering orders draw afterward.
