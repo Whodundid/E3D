@@ -23,6 +23,7 @@ import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
 
 import e3D.RenderLayer;
+import e3D.rendering.PerspectiveRenderer;
 
 /** Live rendering options shared by all entities in a viewport. */
 @SuppressWarnings("serial")
@@ -87,6 +88,13 @@ public class SceneSettingsDialog extends JDialog {
         camera.addChangeListener(event -> panel.setCameraFps((int) camera.getValue()));
         sceneOptions.add(new JLabel("Camera FPS"));
         sceneOptions.add(camera);
+
+        int maximum = PerspectiveRenderer.MAX_RASTER_THREADS;
+        JSpinner threads = new JSpinner(new SpinnerNumberModel(panel.getRasterThreads(), 1, maximum, 1));
+        threads.setToolTipText("Maximum threads for opaque meshes with resident textures. 1 disables parallel work.");
+        threads.addChangeListener(event -> panel.setRasterThreads((int) threads.getValue()));
+        sceneOptions.add(new JLabel("Raster threads"));
+        sceneOptions.add(threads);
 
         JPanel options = new JPanel(new BorderLayout(0, 6));
         JCheckBox stats = new JCheckBox("Show FPS, render time and diagnostics", panel.isPerformanceVisible());

@@ -95,6 +95,7 @@ public abstract class RenderPanel extends JPanel {
     private float displayedNear;
     private float displayedFar;
     private int displayedScale;
+    private int displayedParallelBatches;
     private float displayedFov;
     private float fieldOfView;
     private double scaleRemainder;
@@ -105,6 +106,7 @@ public abstract class RenderPanel extends JPanel {
     private BufferedImage front;
     private BufferedImage spare;
     private boolean lightingEnabled = true;
+    private int rasterThreads;
     private boolean textureFilteringEnabled = true;
     private boolean busy;
     private long previousTime;
@@ -118,6 +120,7 @@ public abstract class RenderPanel extends JPanel {
     protected RenderPanel(int width, int height, PerspectiveRenderer renderer) {
         this.renderer = renderer;
         renderer.setTileLoadLimit(12);
+        rasterThreads = renderer.getRasterThreads();
         fieldOfView = renderer.getFOV();
         restoreQuality.setRepeats(false);
         expireStats.setRepeats(false);
@@ -417,6 +420,7 @@ public abstract class RenderPanel extends JPanel {
         }
 
         String timing = String.format(Locale.ROOT, "%d FPS   %.2f ms", paintTimes.size(), stats.renderMillis());
+        if (rasterThreads > 1) timing += "   " + displayedParallelBatches + " parallel batches";
         String size = front.getWidth() + " × " + front.getHeight();
         String view = String.format(Locale.ROOT, "%s   Q %d   %.1f° FOV", size, displayedScale, displayedFov);
         var position = displayedScene.camera().position;
@@ -686,6 +690,7 @@ public abstract class RenderPanel extends JPanel {
         int frameScale = renderScale((long) viewportWidth * viewportHeight);
         float frameFov = fieldOfView;
         boolean frameLighting = lightingEnabled;
+        int frameThreads = rasterThreads;
         boolean frameFiltering = textureFilteringEnabled;
         EntityHits nextHits = spareHits;
 
@@ -693,6 +698,7 @@ public abstract class RenderPanel extends JPanel {
         busy = true;
         worker.execute(() -> {
             try {
+                renderer.setRasterThreads(frameThreads);
                 renderer.setFOV(frameFov);
                 renderer.setLightingEnabled(frameLighting);
                 renderer.setTextureFilteringEnabled(frameFiltering);
@@ -700,6 +706,7 @@ public abstract class RenderPanel extends JPanel {
                 renderer.render(frame, next, viewportWidth, viewportHeight, true, false, nextHits);
                 double elapsed = (System.nanoTime() - start) / 1e6;
                 boolean refine = renderer.hasPendingTiles();
+                int frameBatches = renderer.getParallelBatches();
                 float frameNear = renderer.getNearPlaneDist();
                 float frameFar = renderer.getFarPlaneDist();
                 FrameStats measured = new FrameStats(
@@ -730,6 +737,7 @@ public abstract class RenderPanel extends JPanel {
                         displayedNear = frameNear;
                         displayedFar = frameFar;
                         displayedScale = frameScale;
+                        displayedParallelBatches = frameBatches;
                         displayedFov = frameFov;
                         // publish the image and its hit map together on the event thread
                         spareHits = visibleHits;
@@ -771,6 +779,8 @@ public abstract class RenderPanel extends JPanel {
         return new Dimension(front.getWidth(), front.getHeight());
     }
 
+    public int getParallelBatches() { return (front == null) ? 0 : displayedParallelBatches; }
+    public int getRasterThreads() { return rasterThreads; }
     public boolean isTextureFilteringEnabled() { return textureFilteringEnabled; }
     public boolean isLightingEnabled() { return lightingEnabled; }
     public final float getFieldOfView() { return fieldOfView; }
@@ -849,6 +859,16 @@ public abstract class RenderPanel extends JPanel {
         paintTimes.clear();
         lastPainted = framesPresented;
         repaint();
+    }
+
+    public void setRasterThreads(int count) {
+        if (count < 1 || count > PerspectiveRenderer.MAX_RASTER_THREADS) {
+            throw new IllegalArgumentException("Invalid raster thread count");
+        }
+        if (count == rasterThreads) return;
+
+        rasterThreads = count;
+        invalidateFrame();
     }
 
     public void setTextureFilteringEnabled(boolean enabled) {

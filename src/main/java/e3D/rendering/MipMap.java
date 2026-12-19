@@ -143,6 +143,16 @@ final class MipMap {
     // Constructors
     //==============
 
+    /** Shares resident texels but freezes one face's filter selection for queued sampling. */
+    MipMap(MipMap selection) {
+        levels = selection.levels;
+        selected = selection.selected;
+        filtered = selection.filtered;
+        fine = selection.fine;
+        coarse = selection.coarse;
+        weight = selection.weight;
+    }
+
     MipMap(int width, int height, int[] pixels, TiledTexture.Source source, TileCache cache) {
         int start = (source == null) ? 0 : source.levels();
         int largest = Math.max(width, height);

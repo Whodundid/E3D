@@ -260,6 +260,10 @@ public final class ScenePanelTest {
             require(panel.getFrameStats().resolutionMultiplier() == 1, "resolution after camera idle");
             panel.setAdaptiveResolution(false);
         });
+        long beforeThreads = checkIdle();
+        SwingUtilities.invokeAndWait(() -> panel.setRasterThreads(3));
+        await(() -> panel.getFramesPresented() > beforeThreads, "on-demand raster thread refresh");
+        SwingUtilities.invokeAndWait(() -> require(panel.getRasterThreads() == 3, "thread setting"));
         long beforeDrag = checkIdle();
 
         // the first gesture after idle should never wait for a full camera period

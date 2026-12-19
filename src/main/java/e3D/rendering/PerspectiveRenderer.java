@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
 
 import e3D.entity.Entity;
 import e3D.interaction.EntityHits;
@@ -39,6 +41,14 @@ import e3D.Scene;
  */
 public class PerspectiveRenderer {
     
+    //===============
+    // Static Fields
+    //===============
+
+    public static final int MAX_RASTER_THREADS = 16;
+    private static final int BATCH_LIMIT = 2048;
+    private static final int SAMPLES_PER_THREAD = 32768;
+
     //==============================
     // Static Classes/Enums/Records
     //==============================
@@ -55,6 +65,39 @@ public class PerspectiveRenderer {
         Entity owner
     ){}
     
+    /** Shared daemon workers are initialized only on the first sufficiently large batch. */
+    private static final class Workers {
+
+        //===============
+        // Static Fields
+        //===============
+
+        static final ForkJoinPool pool = new ForkJoinPool(MAX_RASTER_THREADS - 1);
+
+    }
+
+    /** Reusable projected vertices. The clipping scratch arrays change on every face. */
+    private static final class RasterFace {
+
+        //========
+        // Fields
+        //========
+
+        final double[] a = new double[7];
+        final double[] b = new double[7];
+        final double[] c = new double[7];
+        int left;
+        int right;
+        int top;
+        int bottom;
+        double inverseArea;
+        TextureData texture;
+        MipMap filter;
+        int color;
+        float opacity;
+
+    }
+
     private final class TextureData {
         
         //========
@@ -117,6 +160,13 @@ public class PerspectiveRenderer {
     // Fields
     //========
     
+    private int rasterThreads = 1;
+    private int parallelBatches;
+    private boolean batching;
+    private final List<RasterFace> batch = new ArrayList<>();
+    private int queued;
+    private long samples;
+
     private final TileCache tiles = new TileCache();
     private int tileLoadLimit = Integer.MAX_VALUE;
     private final TreeSet<Integer> orders = new TreeSet<>();
@@ -265,6 +315,7 @@ public class PerspectiveRenderer {
         }
 
         tiles.begin(tileLoadLimit);
+        parallelBatches = 0;
         meshesCulled = trianglesDrawn = pixelsDrawn = 0;
         blend = enableBlend;
         projection = Matrix4.projection(fov, (float) width / height, near, far);
@@ -506,25 +557,34 @@ public class PerspectiveRenderer {
         BufferedImage previousImage = null;
         TextureData texture = null;
         int face = 0;
-        for (Triangle triangle : model.triangles) {
-            if (overlay) surfaceFace = face++;
-            BufferedImage image = (triangle.texture != null) ? triangle.texture : model.texture;
-            // adjacent mesh triangles usually share the same texture
-            if (image != previousImage) {
-                texture = (image == null) ? null : textures.computeIfAbsent(image, TextureData::new);
-                previousImage = image;
-            }
+        // overlays depend on the current projected face and streamed tiles mutate the cache
+        batching = rasterThreads > 1 && !overlay && model.drawFilled;
+        try {
+            for (Triangle triangle : model.triangles) {
+                if (overlay) surfaceFace = face++;
+                BufferedImage image = (triangle.texture != null) ? triangle.texture : model.texture;
+                // adjacent mesh triangles usually share the same texture
+                if (image != previousImage) {
+                    texture = (image == null) ? null : textures.computeIfAbsent(image, TextureData::new);
+                    previousImage = image;
+                }
 
-            Color color = (triangle.color == null) ? Color.WHITE : triangle.color;
+                Color color = (triangle.color == null) ? Color.WHITE : triangle.color;
             
-            if (model.opacity < 1 || color.getAlpha() < 255 || (texture != null && texture.alpha)) {
-                Vector3 c = transform.multiply(triangle.v0.pos.add(triangle.v1.pos).add(triangle.v2.pos).div(3));
-                double distance = -view.multiply(c).z;
-                translucent.add(new DrawCall(model, triangle, transform, inverse, mvp, texture, distance, null, owner));
+                if (model.opacity < 1 || color.getAlpha() < 255 || (texture != null && texture.alpha)) {
+                    Vector3 c = transform.multiply(triangle.v0.pos.add(triangle.v1.pos).add(triangle.v2.pos).div(3));
+                    double distance = -view.multiply(c).z;
+                    translucent.add(new DrawCall(model, triangle, transform, inverse, mvp, texture, distance, null, owner));
+                }
+                else {
+                    drawTriangle(camera, model, triangle, transform, inverse, mvp, texture);
+                }
             }
-            else {
-                drawTriangle(camera, model, triangle, transform, inverse, mvp, texture);
-            }
+            flushBatch();
+        }
+        finally {
+            batching = false;
+            if (queued != 0) clearBatch();
         }
 
         if (overlay) {
@@ -737,18 +797,129 @@ public class PerspectiveRenderer {
         int maxY = Math.min(height - 1, (int) Math.floor(Math.max(a[1], Math.max(b[1], c[1])) - 0.5));
         if (minX > maxX || minY > maxY) return;
 
-        // on a shared edge exactly one adjacent triangle owns the sample. this
-        // avoids cracks and prevents blending a transparent boundary twice.
-        boolean ab = topLeft(a, b), bc = topLeft(b, c), caEdge = topLeft(c, a);
         double inverseArea = 1 / area;
         MipMap filter = null;
         if (texture != null && (textureFilteringEnabled || texture.source != null)) {
             filter = texture.filter(a, b, c, inverseArea);
         }
+
+        if (batching && (texture == null || texture.source == null)) {
+            if (queued == batch.size()) batch.add(new RasterFace());
+            RasterFace face = batch.get(queued++);
+            System.arraycopy(a, 0, face.a, 0, 7);
+            System.arraycopy(b, 0, face.b, 0, 7);
+            System.arraycopy(c, 0, face.c, 0, 7);
+
+            face.left = minX;
+            face.right = maxX;
+            face.top = minY;
+            face.bottom = maxY;
+            face.inverseArea = inverseArea;
+            face.texture = texture;
+            face.filter = (filter == null) ? null : new MipMap(filter);
+            face.color = color;
+            face.opacity = opacity;
+
+            samples += (long) (maxX - minX + 1) * (maxY - minY + 1);
+            if (queued == BATCH_LIMIT) flushBatch();
+            return;
+        }
+
+        // finish earlier faces before sampling a streamed texture in the same model
+        if (queued != 0) flushBatch();
+        pixelsDrawn += shadeRows(
+            a, b, c, minX, maxX, minY, maxY, 1, inverseArea, texture, filter, color, opacity
+        );
+    }
+
+    private void flushBatch() {
+        if (queued == 0) return;
+
+        // estimate the pixel loop cost from the clipped bounding rectangles
+        int count = (int) Math.min(rasterThreads, Math.min(height, samples / SAMPLES_PER_THREAD));
+        if (count < 2) {
+            pixelsDrawn += drawStripe(0, 1);
+            clearBatch();
+            return;
+        }
+
+        parallelBatches++;
+        long[] totals = new long[count];
+        var jobs = new CompletableFuture<?>[count - 1];
+        for (int i = 1; i < count; i++) {
+            int stripe = i;
+            jobs[i - 1] = CompletableFuture.runAsync(
+                () -> totals[stripe] = drawStripe(stripe, count),
+                Workers.pool
+            );
+        }
+
+        // the render thread owns stripe zero. even on failure wait for all writers
+        // before reusing the frame buffers or releasing the batch's textures.
+        try {
+            totals[0] = drawStripe(0, count);
+        }
+        finally {
+            CompletableFuture.allOf(jobs).join();
+        }
+
+        for (long total : totals) pixelsDrawn += total;
+        clearBatch();
+    }
+
+    private void clearBatch() {
+        for (int i = 0; i < queued; i++) {
+            RasterFace face = batch.get(i);
+            face.texture = null;
+            face.filter = null;
+        }
+        queued = 0;
+        samples = 0;
+    }
+
+    private long drawStripe(int stripe, int count) {
+        long drawn = 0;
+        for (int i = 0; i < queued; i++) {
+            RasterFace face = batch.get(i);
+
+            // assign absolute row y to worker y % count for every overlapping face.
+            // this preserves depth ties, pixel ownership and the original x arithmetic.
+            int offset = (stripe + count - face.top % count) % count;
+            int first = face.top + offset;
+            if (first > face.bottom) continue;
+
+            drawn += shadeRows(
+                face.a, face.b, face.c,
+                face.left, face.right, first, face.bottom, count,
+                face.inverseArea, face.texture, face.filter, face.color, face.opacity
+            );
+        }
+        return drawn;
+    }
+
+    private long shadeRows(
+        double[] a,
+        double[] b,
+        double[] c,
+        int minX,
+        int maxX,
+        int minY,
+        int maxY,
+        int stride,
+        double inverseArea,
+        TextureData texture,
+        MipMap filter,
+        int color,
+        float opacity
+    ){
+        // on a shared edge exactly one adjacent triangle owns the sample. this
+        // avoids cracks and prevents blending a transparent boundary twice.
+        boolean ab = topLeft(a, b), bc = topLeft(b, c), caEdge = topLeft(c, a);
         Entity pickedMesh = (hits == null) ? null : meshOwner(owner);
         boolean opaqueTexture = texture != null && !texture.alpha && color == 0xffffffff && opacity == 1;
         
-        for (int y = minY; y <= maxY; y++) {
+        long drawn = 0;
+        for (int y = minY; y <= maxY; y += stride) {
             // each edge function is linear in x. moving one pixel right subtracts
             // the edge's change in y, so only the first column needs full evaluations.
             double e0 = edge(b, c, minX + 0.5, y + 0.5), e1 = edge(c, a, minX + 0.5, y + 0.5), e2 = edge(a, b, minX + 0.5, y + 0.5);
@@ -786,7 +957,7 @@ public class PerspectiveRenderer {
                     pixels[index] = 0xff000000 | (red << 16) | (green << 8) | blue;
                     depth[index] = z;
                     if (hits != null) hits.mark(index, pickedMesh);
-                    pixelsDrawn++;
+                    drawn++;
                     continue;
                 }
 
@@ -801,11 +972,12 @@ public class PerspectiveRenderer {
                 if (alpha == 255 || !blend) depth[index] = z;
                 if (hits != null && (pickedMesh != null || alpha == 255 || !blend)) hits.mark(index, pickedMesh);
                 
-                pixelsDrawn++;
+                drawn++;
             }
         }
+        return drawn;
     }
-    
+
     private void renderParticles(Particles particles, Matrix4 projection) {
         boolean soft = particles.shape == Particles.Shape.GAUSSIAN;
         TextureData texture = (particles.texture == null) ? null: textures.computeIfAbsent(particles.texture, TextureData::new);
@@ -1013,6 +1185,8 @@ public class PerspectiveRenderer {
 
     public int getResidentTileCount() { return tiles.size(); }
     public boolean hasPendingTiles() { return tiles.isPending(); }
+    public int getRasterThreads() { return rasterThreads; }
+    public int getParallelBatches() { return parallelBatches; }
     public float getFOV() { return fov; }
     public float getNearPlaneDist() { return near; }
     public float getFarPlaneDist() { return far; }
@@ -1027,6 +1201,13 @@ public class PerspectiveRenderer {
     public void setTileLoadLimit(int limit) {
         if (limit <= 0) throw new IllegalArgumentException("Positive tile limit required");
         tileLoadLimit = limit;
+    }
+
+    public void setRasterThreads(int count) {
+        if (count < 1 || count > MAX_RASTER_THREADS) {
+            throw new IllegalArgumentException("Invalid raster thread count");
+        }
+        rasterThreads = count;
     }
 
     public void setFOV(float value) {

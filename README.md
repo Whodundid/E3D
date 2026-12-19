@@ -446,6 +446,32 @@ Standalone renderers load requested tiles within their cache budget in one pass 
 
 Opaque meshes use trilinear filtering. A cached pyramid of reduced images averages fine details, then the renderer blends levels using the estimated texture footprint at each projected triangle's center. Horizontal coordinates wrap and vertical coordinates clamp. The reduced images add about one third to the decoded pixel storage of a typical large texture. Transparent textures and sprite billboards retain exact samples for alpha and picking.
 
+## Multithreaded rasterization
+
+Open **Scene Settings → Raster threads** or configure a panel on the Swing event thread. Offscreen renderers support the same limit.
+
+```java
+panel.setRasterThreads(2);
+
+// for an independent offscreen renderer
+renderer.setRasterThreads(4);
+renderer.render(scene, image);
+System.out.println(renderer.getParallelBatches());
+```
+
+The limit is 1–16 including the calling render thread. The default is 1. Try 2 first on a slower machine. With a higher limit, the performance overlay shows the number of parallel batches dispatched for the displayed frame. `panel.getParallelBatches()` gives the same count. Zero means no work was split.
+
+Only sufficiently large batches of opaque filled triangles with solid colors or ordinary in-memory textures can run in parallel. Streamed `TiledTexture` faces, active surface overlays, transparent faces, lines, particles and labels stay serial. A cached background can bypass rasterization entirely. Expect little change if streamed Earth or Moon terrain dominates the frame.
+
+Compare the same moving view at a fixed resolution with adaptive resolution off. For a repeatable 1280 × 720 offscreen comparison on Windows, run these commands from the project root with a JDK on PATH.
+
+```powershell
+.\build-e3D.ps1
+java "-Djava.awt.headless=true" -cp ".e3D-build/e3D.jar;.e3D-build/test-classes" e3D.RasterThreadTest --benchmark
+```
+
+The benchmark rotates between one, two and four threads, warms up each configuration for 20 frames and reports the median of 31 timed frames. It uses an in-memory textured sphere and overlapping cubes with background caching off.
+
 ## Rendering options
 
 - Use the longer `render` overload for viewport scaling, blending, supersampling and an optional `EntityHits` buffer.
