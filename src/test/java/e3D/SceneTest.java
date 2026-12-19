@@ -87,6 +87,8 @@ public final class SceneTest {
         checkLabelEdges();
         checkLayers();
         checkLayerPicking();
+        checkLinePatterns();
+        checkStrokeGeometry();
         checkHierarchy();
         checkTreeRendering();
         checkMeshCulling();
@@ -277,6 +279,132 @@ public final class SceneTest {
         group.hidden = true;
         renderer.render(scene, image);
         require(image.getRGB(64, 64) == Color.BLACK.getRGB(), "hidden subtree overrides layer");
+    }
+
+    private static void checkLinePatterns() {
+        var path = new Line3D(Color.GREEN);
+        path.style = Line3D.Style.DASHED;
+        path.lineWidth = 3;
+        path.dashLength = 10;
+        path.gapLength = 7;
+
+        // the first point projects to column -64 and the middle vertex falls in a gap
+        path.addPoint(-8, 0, -4);
+        path.addPoint(-3.3125f, 0, -4);
+        path.addPoint(4, 0, -4);
+        var line = new Entity("Pattern", path);
+        var scene = new Scene(new Camera(), List.of(line));
+        var renderer = new PerspectiveRenderer(128, 128);
+        renderer.setFOV(90);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        var hits = new EntityHits();
+
+        renderer.render(scene, image, 128, 128, true, false, hits);
+        require(image.getRGB(4, 64) == Color.GREEN.getRGB(), "visible dash");
+        require(image.getRGB(11, 64) == Color.BLACK.getRGB(), "gap across vertex");
+        require(hits.pick(11, 64, 128, 128, 0) == null, "gap has no entity hit");
+        var lines = renderer.getLineHits();
+        require(lines.pick(11, 64, 128, 128, 0) == null, "gap has no line hit");
+        require(lines.pick(16, 64, 128, 128, 0) == line, "next dash after clipping");
+
+        path.style = Line3D.Style.DOTTED;
+        renderer.render(scene, image);
+        require(image.getRGB(6, 64) == Color.GREEN.getRGB(), "regular dot");
+        require(image.getRGB(11, 64) == Color.BLACK.getRGB(), "dots independent of vertices");
+
+        path.style = Line3D.Style.DASH_DOT;
+        path.patternOffset = -4;
+        line.model = path.copy();
+        renderer.render(scene, image);
+        require(image.getRGB(5, 64) == Color.GREEN.getRGB(), "copied dash");
+        require(image.getRGB(15, 64) == Color.BLACK.getRGB(), "copied gap");
+        require(image.getRGB(20, 64) == Color.GREEN.getRGB(), "copied dot");
+
+        var reduced = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        renderer.render(scene, reduced, 128, 128, true, false, hits);
+        require(reduced.getRGB(10, 32) == Color.GREEN.getRGB(), "scaled dot");
+        require(reduced.getRGB(7, 32) == Color.BLACK.getRGB(), "scaled gap");
+    }
+
+    private static void checkStrokeGeometry() {
+        var renderer = new PerspectiveRenderer(128, 128);
+        renderer.setFOV(90);
+        var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+        var path = new Line3D(Color.RED);
+        path.lineWidth = 12;
+        path.addPoint(-2, 0, -4);
+        path.addPoint(2, 0, -4);
+        var line = new Entity(path);
+        var scene = new Scene(new Camera(), List.of(line));
+        int black = Color.BLACK.getRGB();
+        int red = Color.RED.getRGB();
+
+        // the stroke starts at column 32 with radius six
+        path.cap = Line3D.Cap.BUTT;
+        renderer.render(scene, image);
+        require(image.getRGB(29, 64) == black, "butt stops at endpoint");
+        path.cap = Line3D.Cap.SQUARE;
+        renderer.render(scene, image);
+        require(image.getRGB(27, 69) == red, "square cap corner");
+        path.cap = Line3D.Cap.ROUND;
+        renderer.render(scene, image);
+        require(image.getRGB(27, 69) == black, "round cap corner");
+
+        path.endColor = Color.BLUE;
+        path.endWidth = 2;
+        path.outlineColor = Color.GREEN;
+        path.outlineWidth = 2;
+        renderer.render(scene, image);
+        require(image.getRGB(64, 64) == new Color(128, 0, 128).getRGB(), "gradient midpoint");
+        require(image.getRGB(64, 69) == Color.GREEN.getRGB(), "outline around taper");
+        require(image.getRGB(90, 69) == black, "narrow end");
+        require(renderer.getLineHits().pick(64, 69, 128, 128, 0) == line, "outline owner");
+
+        path.endColor = null;
+        path.endWidth = -1;
+        path.outlineWidth = 0;
+        path.lineWidth = 2;
+        path.startArrow = true;
+        path.endArrow = true;
+        path.arrowWidth = 20;
+        line.model = path.copy();
+        renderer.render(scene, image);
+        require(image.getRGB(45, 71) == red && image.getRGB(83, 71) == red, "both arrowheads");
+
+        path.startArrow = false;
+        path.endArrow = false;
+        path.cap = Line3D.Cap.BUTT;
+        path.setPattern(8, 6, 3, 10);
+        line.model = path.copy();
+        renderer.render(scene, image);
+        require(image.getRGB(42, 64) == black && image.getRGB(47, 64) == red, "custom spacing");
+        require(image.getRGB(52, 64) == black && image.getRGB(60, 64) == red, "custom repeat");
+
+        line.model = path;
+        path.style = Line3D.Style.SOLID;
+        path.worldWidth = 1;
+        renderer.render(scene, image);
+        require(image.getRGB(64, 70) == red, "near world width");
+        line.setPosition(0, 0, -4);
+        renderer.render(scene, image);
+        require(image.getRGB(64, 70) == black, "far world width");
+
+        // a right angle leaves the outer corner in the lower right quadrant
+        line.setPosition(0, 0, 0);
+        path.points.get(1).set(0, 0, -4);
+        path.addPoint(0, 2, -4);
+        path.join = Line3D.Join.BEVEL;
+        renderer.render(scene, image);
+        require(image.getRGB(69, 69) == black && image.getRGB(67, 67) == red, "bevel cut");
+        path.join = Line3D.Join.ROUND;
+        renderer.render(scene, image);
+        require(image.getRGB(69, 69) == red && image.getRGB(71, 71) == black, "round join");
+        path.join = Line3D.Join.MITER;
+        renderer.render(scene, image);
+        require(image.getRGB(71, 71) == red, "miter corner");
+        path.miterLimit = 1;
+        renderer.render(scene, image);
+        require(image.getRGB(71, 71) == black, "miter limit");
     }
 
     private static void checkLayerPicking() {

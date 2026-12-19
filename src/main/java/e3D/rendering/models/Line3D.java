@@ -7,15 +7,71 @@ import e3D.math.Vector3;
 
 /**
  * An ordered strip of local points. Consecutive points form segments, while
- * vertex dots mark the original samples. Line width and dot size use viewport
- * pixels, so zoom changes projected spacing without scaling the stroke.
+ * vertex dots mark the original samples. Dimensions use viewport pixels unless
+ * a world width is supplied.
  */
 public class Line3D extends Model {
+
+    //==============================
+    // Static Classes/Enums/Records
+    //==============================
+
+    public enum Style {
+        SOLID,
+        DOTTED,
+        DASHED,
+        DASH_DOT,
+        CUSTOM
+
+        ;
+
+    }
+
+    public enum Cap {
+        ROUND,
+        BUTT,
+        SQUARE
+
+        ;
+
+    }
+
+    public enum Join {
+        ROUND,
+        BEVEL,
+        MITER
+
+        ;
+
+    }
 
     //========
     // Fields
     //========
 
+    public Cap cap = Cap.ROUND;
+    public Join join = Join.ROUND;
+    public double miterLimit = 4;
+    public Color outlineColor = Color.BLACK;
+    public double outlineWidth;
+    public Color endColor;
+    /** Positive values replace lineWidth with a diameter in world units. */
+    public double worldWidth;
+    /** Uses the same units as the start width. Negative values keep the width constant. */
+    public double endWidth = -1;
+    public boolean startArrow;
+    public boolean endArrow;
+    public double arrowLength = 16;
+    public double arrowWidth = 12;
+    private double[] pattern = { 10, 5 };
+
+    public Style style = Style.SOLID;
+    /** Distance between the centers of a dash's round caps in viewport pixels. */
+    public int dashLength = 10;
+    /** Clear space between adjacent marks in viewport pixels. */
+    public int gapLength = 5;
+    /** Positive values advance into the repeating pattern at the first point. */
+    public double patternOffset;
     public int lineWidth = 1;
     public boolean antiAlias;
     public boolean drawDots;
@@ -49,6 +105,23 @@ public class Line3D extends Model {
             out.addPoint(p);
 
         copySettingsTo(out);
+        out.cap = cap;
+        out.join = join;
+        out.miterLimit = miterLimit;
+        out.outlineColor = outlineColor;
+        out.outlineWidth = outlineWidth;
+        out.endColor = endColor;
+        out.worldWidth = worldWidth;
+        out.endWidth = endWidth;
+        out.startArrow = startArrow;
+        out.endArrow = endArrow;
+        out.arrowLength = arrowLength;
+        out.arrowWidth = arrowWidth;
+        out.pattern = pattern.clone();
+        out.style = style;
+        out.dashLength = dashLength;
+        out.gapLength = gapLength;
+        out.patternOffset = patternOffset;
         out.lineWidth = lineWidth;
         out.antiAlias = antiAlias;
         out.drawDots = drawDots;
@@ -69,6 +142,33 @@ public class Line3D extends Model {
     public void addPoints(Vector3... values) {
         for (Vector3 p : values)
             addPoint(p);
+    }
+
+    //=========
+    // Getters
+    //=========
+
+    public double[] getPattern() { return pattern.clone(); }
+
+    //=========
+    // Setters
+    //=========
+
+    public void setPattern(double... lengths) {
+        if (lengths == null || lengths.length == 0 || lengths.length % 2 != 0) {
+            throw new IllegalArgumentException("Expected alternating mark and gap lengths");
+        }
+
+        for (int i = 0; i < lengths.length; i++) {
+            double value = lengths[i];
+            boolean invalidGap = i % 2 == 1 && value <= 0;
+            if (!Double.isFinite(value) || value < 0 || invalidGap) {
+                throw new IllegalArgumentException("Use finite nonnegative marks and positive gaps");
+            }
+        }
+
+        pattern = lengths.clone();
+        style = Style.CUSTOM;
     }
 
     //================

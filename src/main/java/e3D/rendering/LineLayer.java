@@ -16,7 +16,7 @@ public final class LineLayer {
     // Static Classes/Enums/Records
     //==============================
 
-    private record Sample(int index, float depth, int color, Entity owner) {}
+    private record Sample(int index, float depth, int color, Entity owner, float coverage) {}
 
     //========
     // Fields
@@ -121,9 +121,14 @@ public final class LineLayer {
 
                 int index = (vertical) ? i * width + j : j * width + i;
                 float depth = (float) (first[2] + fraction * (last[2] - first[2]));
-                recordSample(index, depth, alpha);
+                int source = (alpha << 24) | (color & 0xffffff);
+                recordSample(index, depth, source, (float) (2 * alpha / opacity));
             }
         }
+    }
+
+    void paint(int x, int y, double depth, int source, float coverage) {
+        recordSample(y * width + x, (float) depth, source, coverage);
     }
 
     public void endStrip() {
@@ -201,21 +206,20 @@ public final class LineLayer {
         for (int i = 0; i < drawnSamples; i++) slots[samples.get(i).index] = 0;
     }
 
-    private void recordSample(int index, float depth, int alpha) {
+    private void recordSample(int index, float depth, int source, float coverage) {
         int slot = slots[index] - 1;
-        int source = (alpha << 24) | (color & 0xffffff);
 
         // merge overlapping caps and vertex dots so joins do not accumulate extra opacity
         if (slot >= 0) {
             Sample previous = samples.get(slot);
-            int existing = previous.color >>> 24;
-            if (existing > alpha || (existing == alpha && previous.depth <= depth)) return;
+            if (previous.coverage > coverage) return;
+            if (previous.coverage == coverage && previous.depth <= depth) return;
 
-            samples.set(slot, new Sample(index, depth, source, owner));
+            samples.set(slot, new Sample(index, depth, source, owner, coverage));
             return;
         }
 
-        samples.add(new Sample(index, depth, source, owner));
+        samples.add(new Sample(index, depth, source, owner, coverage));
         slots[index] = samples.size();
     }
 

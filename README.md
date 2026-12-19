@@ -132,6 +132,66 @@ entities.add(stop);
 
 The vertices are local to the line entity. Moving it moves the whole path. The built-in dots share the route's identity. The white diamond is a separate entity with its own hover data. It sits slightly closer to the camera to avoid a depth tie. Move it separately if you move the route.
 
+### Line styles and spacing
+
+```java
+path.style = Line3D.Style.DASHED;
+path.lineWidth = 3;
+path.dashLength = 12;
+path.gapLength = 6;
+path.patternOffset = 0;
+path.antiAlias = true;
+```
+
+| Style | Repeating marks |
+| --- | --- |
+| `SOLID` | Continuous stroke (default) |
+| `DOTTED` | Round dots with diameter `lineWidth` |
+| `DASHED` | Round-ended dashes |
+| `DASH_DOT` | One dash followed by one dot, with a gap on each side of the dot |
+| `CUSTOM` | Repeating pairs of mark and gap lengths supplied by `setPattern` |
+
+Pattern distances use viewport pixels. With the default round caps, a dash measures `dashLength` between cap centers plus one line width for both caps. The example gives 15 pixels of ink and 6 pixels of clear space per repeat. Dots repeat every 9 pixels with those settings. Defaults are 10 for dash length and 5 for gap. Dash length is clamped to at least 1 and gap to at least 0. Very small gaps can disappear at reduced resolution.
+
+Positive `patternOffset` skips that much of the pattern at the start. Decrease it over time to move marks toward the last point. Keep `drawDots` off unless you also want to mark the actual vertices with `dotSize`. For live changes, replace the entity's model with an edited copy and request a frame.
+
+### Stroke appearance
+
+![Rendered caps, corners, arrows, taper, pattern and world width](examples/e3D/line-styles.png)
+
+```java
+Line3D route = new Line3D(Color.CYAN);
+route.addPoint(-2, 0, -6);
+route.addPoint(0, 1, -6);
+route.addPoint(2, 0, -6);
+route.antiAlias = true;
+route.lineWidth = 6;
+route.endWidth = 3;
+route.endColor = Color.ORANGE;
+route.cap = Line3D.Cap.BUTT;
+route.join = Line3D.Join.MITER;
+route.miterLimit = 4;
+route.outlineColor = Color.BLACK;
+route.outlineWidth = 2;
+route.endArrow = true;
+route.arrowLength = 20;
+route.arrowWidth = 14;
+```
+
+- **Caps** apply to open ends and individual dashes. `ROUND` is the default. `BUTT` stops at the endpoint and `SQUARE` extends half a width.
+- **Joins** apply where ink continues across a vertex. Choose `ROUND`, `BEVEL` or `MITER`. A miter falls back to bevel when its length divided by the half-width exceeds `miterLimit` (default 4).
+- **Outline** adds a border on each side in viewport pixels. Zero disables it. Allow extra gap for wide borders.
+- **Gradient and taper** follow cumulative local path length. `endColor = null` keeps the starting color. A negative `endWidth` keeps the starting width. Zero tapers to a point.
+- **Arrowheads** use `startArrow` and `endArrow` independently. Each filled triangle follows its endpoint segment and uses the endpoint color and depth. Arrow dimensions are viewport pixels. Use distinct endpoints with enough space for the heads.
+- **Custom patterns** use `route.setPattern(36, 10, 0, 10, 0, 10, 12, 16)`. This selects `CUSTOM`. Supply one or more mark/gap pairs. Zero-length marks are dots and gaps must be positive. Switch back with `route.style = Line3D.Style.SOLID`.
+- **World width** uses `route.worldWidth = .05` to project a diameter of 0.05 world units at each depth. A positive value overrides `lineWidth` and changes `endWidth` to world units. Set `worldWidth = 0` to restore pixel widths. Pattern spacing still uses the nominal pixel `lineWidth` for cap clearance, so thick or tapered strokes may close gaps.
+
+Run the [stroke gallery](examples/e3D/LineGallery.java) after building the library.
+
+```powershell
+java '-Djava.awt.headless=true' -cp .e3D-build/e3D.jar examples/e3D/LineGallery.java line-styles.png
+```
+
 ### Draw a cloud or a camera-facing pane
 
 ```java

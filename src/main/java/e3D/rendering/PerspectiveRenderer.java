@@ -1174,7 +1174,7 @@ public class PerspectiveRenderer {
         if (model.points.isEmpty() || (!model.drawLine && !model.drawDots)) return;
 
         lines.beginStrip(model, owner);
-        if (model.drawLine && model.lineWidth > 0) drawSegments(model, mvp);
+        if (model.drawLine && (model.lineWidth > 0 || model.worldWidth > 0)) drawSegments(model, mvp);
         if (model.drawDots && model.dotSize > 0) drawVertices(model, mvp);
         lines.endStrip();
     }
@@ -1203,13 +1203,41 @@ public class PerspectiveRenderer {
      */
     private void drawSegments(Line3D model, Matrix4 mvp) {
         double thickness = Math.max(1, model.lineWidth * pixelScale);
+        boolean styled = model.style != Line3D.Style.SOLID || model.cap != Line3D.Cap.ROUND
+            || model.join != Line3D.Join.ROUND || model.outlineWidth > 0 || model.endColor != null
+            || model.endWidth >= 0 || model.worldWidth > 0 || model.startArrow || model.endArrow;
+        double focal = .5 * height * projection.m11;
+        LineStroke stroke = (styled) ? new LineStroke(lines, model, width, height, pixelScale, focal) : null;
+        LinePattern pattern = (styled) ? new LinePattern(stroke, model, pixelScale) : null;
+
+        // measure the original path before clipping so hidden portions retain their share of the gradient
+        double total = 0;
+        if (styled) {
+            for (int i = 1; i < model.points.size(); i++) {
+                total += segmentLength(model, i);
+            }
+        }
+
+        double distance = 0;
+        int firstPlane = (styled) ? 4 : 0;
         
         for (int i = 1; i < model.points.size(); i++) {
-            Vector3 a = mvp.multiply(model.points.get(i - 1)), b = mvp.multiply(model.points.get(i));
-            double[] first = { a.x, a.y, a.z, a.w, 0, 0, 1 }, last = { b.x, b.y, b.z, b.w, 0, 0, 1 };
+            Vector3 a = mvp.multiply(model.points.get(i - 1));
+            Vector3 b = mvp.multiply(model.points.get(i));
+            double[] first = { a.x, a.y, a.z, a.w, 0, 0, 1 };
+            double[] last = { b.x, b.y, b.z, b.w, 0, 0, 1 };
             boolean visible = true;
-            
-            for (int p = 0; p < 6; p++) {
+
+            if (total > 0) {
+                first[4] = distance / total;
+                distance += segmentLength(model, i);
+                last[4] = distance / total;
+            }
+
+            // a new visible run starts where the path reenters the depth range
+            if (pattern != null && Math.abs(a.z) > a.w) pattern.reset();
+
+            for (int p = firstPlane; p < 6; p++) {
                 double d0 = planeDistance(first, p), d1 = planeDistance(last, p);
                 
                 if (d0 < 0 && d1 < 0) {
@@ -1235,7 +1263,19 @@ public class PerspectiveRenderer {
 
                 project(first, screen[0]);
                 project(last, screen[1]);
-                lines.stroke(screen[0], screen[1], thickness);
+                if (pattern == null) lines.stroke(screen[0], screen[1], thickness);
+                else {
+                    pattern.stroke(screen[0], screen[1], width, height);
+                    if (model.startArrow && i == 1 && Math.abs(a.z) <= a.w) {
+                        stroke.arrow(screen[0], screen[1]);
+                    }
+                    if (model.endArrow && i == model.points.size() - 1 && Math.abs(b.z) <= b.w) {
+                        stroke.arrow(screen[1], screen[0]);
+                    }
+                }
+            }
+            else if (pattern != null) {
+                pattern.reset();
             }
         }
     }
@@ -1400,6 +1440,16 @@ public class PerspectiveRenderer {
         if (vertex[2] < -w) mask |= 16;
         if (vertex[2] > w) mask |= 32;
         return mask;
+    }
+
+    private static double segmentLength(Line3D model, int index) {
+        Vector3 first = model.points.get(index - 1);
+        Vector3 last = model.points.get(index);
+        double horizontal = last.x - first.x;
+        double vertical = last.y - first.y;
+        double depth = last.z - first.z;
+
+        return Math.sqrt(horizontal * horizontal + vertical * vertical + depth * depth);
     }
 
     /**
