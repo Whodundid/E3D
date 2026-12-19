@@ -47,7 +47,7 @@ classDiagram
 - [Scene](src/main/java/e3D/Scene.java) is a record. Its camera, entity list and animation state remain mutable. The renderer also accepts a camera and list directly. Those overloads converge on the same `render(Scene, ...)` implementation.
 - [Entity](src/main/java/e3D/entity/Entity.java) holds placement, visibility, properties and a model reference. [Model](src/main/java/e3D/rendering/models/Model.java) holds local geometry and appearance. Many entities can reference one model. Entity names have no built-in uniqueness constraint.
 - `Model.childModels` groups geometry under one transform and one pick owner. `renderModel` visits children first and passes the same transform to each. A hidden parent model suppresses its children. Independent placement or picking needs separate entities.
-- [ScenePanel](src/main/java/e3D/swing/ScenePanel.java#L58) implements free flight and entity updates. globe.RenderingPanel implements orbital navigation and builds a renderable list from bodies, markers, sensors and tracks. Both inherit the scheduling and buffer code. The library has no dependency on the globe.
+- [ScenePanel](src/main/java/e3D/swing/ScenePanel.java#L59) implements free flight and entity updates. globe.RenderingPanel implements orbital navigation and builds a renderable list from bodies, markers, sensors and tracks. Both inherit the scheduling and buffer code. The library has no dependency on the globe.
 - [SceneSettingsDialog](src/main/java/e3D/swing/SceneSettingsDialog.java) calls panel setters. GlobeSettingsDialog adds map controls. A display option that applies across applications belongs in the shared dialog and panel.
 
 ## Frame flow
@@ -105,7 +105,7 @@ Use `requestRender()` for ordinary changes. A continuous feed that invalidates e
 
 ### What crosses the thread boundary?
 
-[ScenePanel.snapshotScene](src/main/java/e3D/swing/ScenePanel.java#L79) creates a fresh camera pose and entity list. [Entity.snapshot](src/main/java/e3D/entity/Entity.java#L130) copies transform values and the property map. The model, textures and objects stored as property values are shared. Treat them as immutable while the worker uses them. Construct replacement geometry separately, assign it on the EDT, and request a frame.
+[ScenePanel.snapshotScene](src/main/java/e3D/swing/ScenePanel.java#L80) creates a fresh camera pose and entity list. [Entity.snapshot](src/main/java/e3D/entity/Entity.java#L130) copies transform values and the property map. The model, textures and objects stored as property values are shared. Treat them as immutable while the worker uses them. Construct replacement geometry separately, assign it on the EDT, and request a frame.
 
 A subclass that needs extra render state must preserve it in its snapshot. GlobeEntity calls `copyStateTo` and copies map flags. The gallery cube only needs its computed rotation copied. Its live animation angle stays on the EDT.
 
@@ -116,8 +116,8 @@ The worker writes to the spare image and hit map. On publication, the old front 
 Run `.\build-e3D.ps1` from e3D, then launch [EntityGallery](examples/e3D/EntityGallery.java) in your debugger with `.e3D-build/e3D.jar` on its classpath. Attach `src/main/java` as library source if needed. Select **Spin cube**. Prefer a thread-only breakpoint so stopping the render worker leaves Swing responsive.
 
 1. Break in `EntityGallery.spinningCube` at `update(float seconds)`. Watch the angle advance by `45 * seconds`. [Entity.setRotationDegrees](src/main/java/e3D/entity/Entity.java) stores the result in radians.
-2. Break in [ScenePanel.snapshotScene](src/main/java/e3D/swing/ScenePanel.java#L79). Compare the live cube with its copy. The position and rotation vectors are separate. Both point to the same [Cube](src/main/java/e3D/rendering/models/Cube.java).
-3. On the worker, break in [renderModel](src/main/java/e3D/rendering/PerspectiveRenderer.java#L556) with the condition `owner != null && "Cube".equals(owner.name)`. Inspect `model.triangles` and `transform`. A triangle may be clipped or face away from the camera before it reaches the pixel loop.
+2. Break in [ScenePanel.snapshotScene](src/main/java/e3D/swing/ScenePanel.java#L80). Compare the live cube with its copy. The position and rotation vectors are separate. Both point to the same [Cube](src/main/java/e3D/rendering/models/Cube.java).
+3. On the worker, break in [renderModel](src/main/java/e3D/rendering/PerspectiveRenderer.java#L566) with the condition `owner != null && "Cube".equals(owner.name)`. Inspect `model.triangles` and `transform`. A triangle may be clipped or face away from the camera before it reaches the pixel loop.
 4. Break in [requestFrame](src/main/java/e3D/swing/RenderPanel.java#L664) at `front = next`. Execution is back on the EDT. Compare `requestedGeneration` and `generation` and inspect the corresponding `nextHits`.
 5. Pause the cube and hover over it. Follow `RenderPanel.pick` into [EntityHits.pick](src/main/java/e3D/interaction/EntityHits.java). The displayed speed comes from the copied properties. No animation tick is needed.
 
@@ -133,7 +133,7 @@ A hidden node skips its branch. An absent, invisible, culled or cached mesh stil
 
 ## Inside the renderer
 
-Start in the [full render overload](src/main/java/e3D/rendering/PerspectiveRenderer.java#L292). It owns mutable scratch arrays, transforms, depth, caches and queues. Keep one renderer per rendering thread. The image supplies the actual raster dimensions. The viewport dimensions also let the renderer scale pixel-sized primitives when the image is smaller than the panel.
+Start in the [full render overload](src/main/java/e3D/rendering/PerspectiveRenderer.java#L294). It owns mutable scratch arrays, transforms, depth, caches and queues. Keep one renderer per rendering thread. The image supplies the actual raster dimensions. The viewport dimensions also let the renderer scale pixel-sized primitives when the image is smaller than the panel.
 
 ```mermaid
 flowchart TD
@@ -166,9 +166,9 @@ flowchart TD
 ### From a vertex to a pixel
 
 1. **Local → world.** [Matrix4.composeTRS](src/main/java/e3D/math/Matrix4.java) builds `T × Rz × Ry × Rx × S`. Column vectors encounter scale first, then X, Y and Z rotations, then translation. A singular transform, such as zero scale on one axis, causes `renderModel` to skip that model.
-2. **World → view → clip.** [Camera](src/main/java/e3D/rendering/camera/Camera.java) stores a position and [quaternion](src/main/java/e3D/math/Quaternion.java) orientation. The default looks down −Z with +Y up. The renderer computes `projection × view × model`. [drawTriangle](src/main/java/e3D/rendering/PerspectiveRenderer.java#L650) tests facing and computes lighting. Supplied normals use the inverse transpose so nonuniform scale is handled.
-3. **Clip → screen.** Clip coordinates satisfy `−w ≤ x,y,z ≤ w`. A shared outside plane rejects the face. Partial intersections produce a clipped polygon, triangulated as a fan. [project](src/main/java/e3D/rendering/PerspectiveRenderer.java#L801) divides by `w` and flips Y for image coordinates.
-4. **Screen → samples.** [rasterize](src/main/java/e3D/rendering/PerspectiveRenderer.java#L818) tests pixel centers with edge functions and a top-left rule. Smaller depth wins. Surviving pixels reconstruct UV and lighting by dividing interpolated attributes by interpolated `1/w`. The selected texel, tint, lighting and opacity determine the final color.
+2. **World → view → clip.** [Camera](src/main/java/e3D/rendering/camera/Camera.java) stores a position and [quaternion](src/main/java/e3D/math/Quaternion.java) orientation. The default looks down −Z with +Y up. The renderer computes `projection × view × model`. [drawTriangle](src/main/java/e3D/rendering/PerspectiveRenderer.java#L667) tests facing and computes lighting. Supplied normals use the inverse transpose so nonuniform scale is handled.
+3. **Clip → screen.** Clip coordinates satisfy `−w ≤ x,y,z ≤ w`. A shared outside plane rejects the face. Partial intersections produce a clipped polygon, triangulated as a fan. [project](src/main/java/e3D/rendering/PerspectiveRenderer.java#L818) divides by `w` and flips Y for image coordinates.
+4. **Screen → samples.** [rasterize](src/main/java/e3D/rendering/PerspectiveRenderer.java#L835) tests pixel centers with edge functions and a top-left rule. Smaller depth wins. Surviving pixels reconstruct UV and lighting by dividing interpolated attributes by interpolated `1/w`. The selected texel, tint, lighting and opacity determine the final color.
 
 The scratch arrays change meaning during projection. Inspect them at the right stage.
 
@@ -183,17 +183,17 @@ The scratch arrays change meaning during projection. Inspect them at the right s
 
 | Geometry | Entry point | What matters |
 | --- | --- | --- |
-| Dots, Gaussian clouds, billboards and labels | [renderParticles](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1071) → `drawParticle` | Project each sample center, then cover a pixel-sized footprint. Clip its bounds while retaining the original texture coordinates. Fully transparent pixels leave no hit. |
-| Polylines and vertex dots | [drawLineModel](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1173) → `drawSegments` or `drawVertices` → [LineLayer](src/main/java/e3D/rendering/LineLayer.java) | Collect coverage and depth, then interleave line samples with the translucent draw order. [LineHits](src/main/java/e3D/interaction/LineHits.java) provides a line-specific snapshot. |
+| Dots, Gaussian clouds, billboards and labels | [renderParticles](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1088) → `drawParticle` | Project each sample center, then cover a pixel-sized footprint. Clip its bounds while retaining the original texture coordinates. Fully transparent pixels leave no hit. |
+| Polylines and vertex dots | [drawLineModel](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1190) → `drawSegments` or `drawVertices` → [LineLayer](src/main/java/e3D/rendering/LineLayer.java) | Collect coverage and depth, then interleave line samples with the translucent draw order. [LineHits](src/main/java/e3D/interaction/LineHits.java) provides a line-specific snapshot. |
 | Surface decorations | [SurfaceOverlay](src/main/java/e3D/rendering/SurfaceOverlay.java) → CountryBorders | The root model offers the surface. `project` receives the original clip positions before scratch reuse. `markSurface` records visible samples. `composite` finishes the layer after the mesh. |
 
 **Transparency limitation.** Translucent triangles sort by center distance, particles by center depth. The renderer blends them back to front against opaque depth. Intersecting translucent faces can still have an incorrect order at individual pixels. Check sort keys before changing the depth test.
 
-**Patterned lines.** [LinePattern.stroke](src/main/java/e3D/rendering/LinePattern.java#L65) advances by projected segment length after near and far clipping. Each new run entering the depth range starts at the configured offset. Side clipping skips whole repeats along the dominant screen axis while retaining the offscreen distance. Marks interpolate screen X, Y and projected depth into reusable endpoints. [drawSegments](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1204) stores cumulative local distance as a fraction in clip slot 4. Interpolating that fraction divided by W alongside reciprocal W preserves perspective through clipping, dashes, gradients and tapers.
+**Patterned lines.** [LinePattern.stroke](src/main/java/e3D/rendering/LinePattern.java#L65) advances by projected segment length after near and far clipping. Each new run entering the depth range starts at the configured offset. Side clipping skips whole repeats along the dominant screen axis while retaining the offscreen distance. Marks interpolate screen X, Y and projected depth into reusable endpoints. [drawSegments](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1221) stores cumulative local distance as a fraction in clip slot 4. Interpolating that fraction divided by W alongside reciprocal W preserves perspective through clipping, dashes, gradients and tapers.
 
 **Stroke coverage.** Plain round solids retain the original fast path. [LineStroke.mark](src/main/java/e3D/rendering/LineStroke.java#L58) distinguishes open cuts at continuing joins from actual dash caps. The rasterizer scans a band around the segment and tests signed distances to the sides and caps. Convex polygons supply bevels, limited miters and arrowheads. [LineStroke.paint](src/main/java/e3D/rendering/LineStroke.java#L281) combines border and fill coverage before [LineLayer](src/main/java/e3D/rendering/LineLayer.java#L130) merges overlapping samples. Empty gaps produce no hits. Vertex markers are a separate pass. Triangle wireframes and surface overlays use independent drawing paths.
 
-**Pixel picking.** The hit map stores entity ownership. It cannot supply a triangle intersection or surface normal. [meshOwner](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1422) suppresses mesh hits without properties. [EntityHits](src/main/java/e3D/interaction/EntityHits.java) scales panel coordinates into the actual buffer, checks the exact pixel, then searches within tolerance.
+**Pixel picking.** The hit map stores entity ownership. It cannot supply a triangle intersection or surface normal. [meshOwner](src/main/java/e3D/rendering/PerspectiveRenderer.java#L1439) suppresses mesh hits without properties. [EntityHits](src/main/java/e3D/interaction/EntityHits.java) scales panel coordinates into the actual buffer, checks the exact pixel, then searches within tolerance.
 
 ### Measuring and adapting a frame
 
@@ -201,13 +201,19 @@ The event thread measures snapshot creation. The worker records render duration,
 
 ### Selecting geometry detail
 
-[MeshLod.select](src/main/java/e3D/rendering/models/MeshLod.java#L54) uses a local box captured once from the base triangles. [MeshBounds.projectedSize](src/main/java/e3D/rendering/models/MeshBounds.java#L54) transforms all eight corners by view × world, including parent shear. Multiply camera X and Y by half the logical viewport height times the vertical projection scale, then divide by positive depth. Use the larger screen span before clipping. A corner at or behind the eye forces base detail. The box can overestimate the silhouette and excludes child models.
+[MeshLod.select](src/main/java/e3D/rendering/models/MeshLod.java#L54) uses a local box captured once from the base triangles. [MeshBounds.projectedSize](src/main/java/e3D/rendering/models/MeshBounds.java#L84) transforms all eight corners by view × world, including parent shear. Multiply camera X and Y by half the logical viewport height times the vertical projection scale, then divide by positive depth. Use the larger screen span before clipping. A corner at or behind the eye forces base detail. The box can overestimate the silhouette and excludes child models.
 
 [Entity.selectModel](src/main/java/e3D/entity/Entity.java#L123) keeps selection local to the query. The background key captures the selected mesh, which can change even when raster dimensions stay fixed. Culling uses that mesh's own bounds. Swing retains the accepted viewport height and FOV for view picks. Stateless thresholds let a click reproduce the same choice without sharing mutable history between views. Camera jitter near a threshold can toggle levels. There is no crossfade or hysteresis.
 
 ### Testing visibility
 
 [MeshBounds](src/main/java/e3D/rendering/models/MeshBounds.java) stores extrema in local coordinates. The right clip plane requires w minus x to be nonnegative. Subtracting the first row of the model-view-projection matrix from its last row gives that inequality directly in local coordinates. For each positive coefficient take the largest local coordinate, otherwise take the smallest. If even this corner fails, every vertex is outside. The other five planes work the same way. Passing all six tests leaves final visibility to the triangle clipper. This test runs after child traversal because parent bounds cover only their own faces.
+
+### Following a spatial query
+
+[MeshIndex.build](src/main/java/e3D/rendering/models/MeshIndex.java#L105) partitions a temporary array of face indices. The BVH uses the median centroid on the longest box axis. The octree subdivides a cube around the model into eight equal cells and retains occupied cells only. Every node encloses the full triangles assigned to it, including faces crossing cell boundaries. Leaves aim for 24 faces with a depth limit of 20.
+
+[MeshIndex.visit](src/main/java/e3D/rendering/models/MeshIndex.java#L148) rejects a node with the same plane or slab tests used by a whole mesh. Surviving ranges set bits in a caller-owned scratch set. Iterating set bits in ascending order preserves face IDs, transparency ties, overlay correspondence and tile request ordering. Ray queries still apply distance limits at exact intersections. Run `RaycastTest` to compare both against an unindexed frame and inspect candidate counts.
 
 ### Following a layer through the pipeline
 
@@ -253,13 +259,17 @@ The render thread takes stripe zero. Other stripes use a shared daemon pool with
 4. `intersect` solves `origin + t × direction = A + u × (B − A) + v × (C − A)`. A point lies inside when the three weights `(1 − u − v, u, v)` are nonnegative. They also interpolate texture coordinates. The inverse transpose carries the face normal back to world space, and a reflection reverses its sign.
 5. `pick` considers facing and layer order. `cast` compares only distance. `castAll` retains every hit before sorting. The queries scan surviving faces synchronously. Keep shared mesh data stable while a frame is displayed and use the hit map for routine mouse movement.
 
+## Procedural backgrounds
+
+[Scene.Sky.paint](src/main/java/e3D/Scene.java#L38) receives a cleared color buffer and copies of the view and projection matrices. The painter travels with the Swing snapshot and participates in the first mesh's cache key. The renderer restores sky and mesh colors together on a cache hit. JarLauncher's `EarthAtmosphere` projects the planet center into view space, estimates the closest approach of each forward pixel ray and blends the limb glow into a sky gradient as altitude falls. [Scene.Sky.composite](src/main/java/e3D/Scene.java#L45) runs after the first opaque pass, including on cache hits. The globe compares surface depth with the projected depth at closest approach. Distant opaque geometry transmits through the glow while nearer geometry remains clear. This approximates scattering at the limb. Translucent geometry and higher rendering orders draw afterward.
+
 ## Caches and streaming
 
 | State | Lifetime and invalidation |
 | --- | --- |
 | Front and spare images, hit maps | Panel-owned. `requestFrame` sizes the spare using the pixel budget. The EDT swaps image and hit map together. `getRenderSize()` describes the published buffer. |
 | Depth and clipping scratch | Renderer-owned. Depth clears to positive infinity on a fresh pass. Scratch arrays are overwritten repeatedly. Never retain the arrays passed to an overlay. |
-| Background | [prepareBackground](src/main/java/e3D/rendering/PerspectiveRenderer.java#L450) considers only the first eligible mesh. The first matching repeat can populate the cache and a later repeat can restore it. [BackgroundKey](src/main/java/e3D/rendering/BackgroundKey.java) includes transforms, view projection, appearance, light and overlay key. Return an immutable overlay key that changes with visible settings. |
+| Background | [prepareBackground](src/main/java/e3D/rendering/PerspectiveRenderer.java#L456) considers only the first eligible mesh. The first matching repeat can populate the cache and a later repeat can restore it. [BackgroundKey](src/main/java/e3D/rendering/BackgroundKey.java) includes transforms, view projection, appearance, light and overlay key. Return an immutable overlay key that changes with visible settings. |
 | Decoded texture | `PerspectiveRenderer.TextureData` caches sampled pixels per image. Triangle textures take precedence over model textures. Replace the image when editing pixels. [MipMap](src/main/java/e3D/rendering/MipMap.java) estimates texel coverage per projected triangle and blends adjacent levels for opaque textures. |
 | Streamed detail | [TiledTexture](src/main/java/e3D/rendering/TiledTexture.java) provides a resident preview and classpath source. [TileCache](src/main/java/e3D/rendering/TileCache.java) records tiles sampled by the first mesh when caching its pixels. Cached frames skip sampling but retain these tiles until the view changes or foreground demand needs space. Other unused arrays are released at frame end. |
 

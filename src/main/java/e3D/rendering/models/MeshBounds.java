@@ -31,6 +31,15 @@ final class MeshBounds {
         }
     }
 
+    MeshBounds(List<Triangle> triangles, Integer[] indices, int from, int to) {
+        for (int i = from; i < to; i++) {
+            Triangle triangle = triangles.get(indices[i]);
+            include(triangle.v0.pos);
+            include(triangle.v1.pos);
+            include(triangle.v2.pos);
+        }
+    }
+
     //=========
     // Methods
     //=========
@@ -48,6 +57,27 @@ final class MeshBounds {
         }
 
         return false;
+    }
+
+    double center(int axis) {
+        return switch (axis) {
+            case 0 -> (minX + maxX) * .5;
+            case 1 -> (minY + maxY) * .5;
+            default -> (minZ + maxZ) * .5;
+        };
+    }
+
+    double extent() {
+        return Math.max(maxX - minX, Math.max(maxY - minY, maxZ - minZ));
+    }
+
+    int longestAxis() {
+        double x = maxX - minX;
+        double y = maxY - minY;
+        double z = maxZ - minZ;
+        if (z > x && z > y) return 2;
+
+        return (x > y) ? 0 : 1;
     }
 
     /** Longest side of the unclipped screen rectangle around the eight box corners. */

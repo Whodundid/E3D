@@ -19,6 +19,7 @@ public class Model {
     //========
 
     private MeshBounds meshBounds;
+    private MeshIndex meshIndex;
     public Color color = Color.WHITE;
     public BufferedImage texture;
     public final List<Vector3> points = new ArrayList<>();
@@ -45,11 +46,26 @@ public class Model {
      * local vertices or faces. Moving an entity never changes these bounds.
      */
     public void rebuildMeshBounds() {
+        if (meshIndex != null) {
+            rebuildMeshIndex(meshIndex.getType());
+            return;
+        }
+
         meshBounds = (triangles.isEmpty()) ? null : new MeshBounds(triangles);
     }
 
+    /** Build an opt-in hierarchy for stable triangle geometry. */
+    public void rebuildMeshIndex(MeshIndex.Type type) {
+        Objects.requireNonNull(type);
+        meshBounds = (triangles.isEmpty()) ? null : new MeshBounds(triangles);
+        meshIndex = (meshBounds == null) ? null : new MeshIndex(triangles, type, meshBounds);
+    }
+
     /** Disables mesh culling before editing geometry or animating vertices. */
-    public void clearMeshBounds() { meshBounds = null; }
+    public void clearMeshBounds() {
+        meshBounds = null;
+        meshIndex = null;
+    }
 
     /** Returns true only when a single clip plane excludes the entire bounded mesh. */
     public boolean isMeshOutside(Matrix4 transform) {
@@ -154,6 +170,7 @@ public class Model {
     // Getters
     //=========
 
+    public MeshIndex getMeshIndex() { return meshIndex; }
     public boolean isTransparent() { return opacity < 1 || (color != null && color.getAlpha() < 255); }
 
     //=========

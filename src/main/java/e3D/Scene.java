@@ -7,6 +7,7 @@ import java.util.Set;
 import java.util.Objects;
 
 import e3D.entity.Entity;
+import e3D.math.Matrix4;
 import e3D.rendering.camera.Camera;
 
 /**
@@ -18,8 +19,47 @@ public record Scene(
     Camera camera,
     List<? extends Entity> entities,
     Color background,
-    SceneAnimation animation
+    SceneAnimation animation,
+    Sky sky
 ){
+
+    //==============================
+    // Static Classes/Enums/Records
+    //==============================
+
+    /** Immutable background painter. Equal instances must produce identical pixels for a given view. */
+    @FunctionalInterface
+    public interface Sky {
+
+        //===========
+        // Abstracts
+        //===========
+
+        void paint(int[] pixels, int width, int height, Matrix4 view, Matrix4 projection);
+
+        //=================
+        // Default Methods
+        //=================
+
+        /** Apply atmospheric color to the first opaque pass. Treat projected depth as read-only. */
+        default void composite(
+            int[] pixels,
+            float[] depth,
+            int width,
+            int height,
+            Matrix4 view,
+            Matrix4 projection
+        ){}
+
+    }
+
+    //==============
+    // Constructors
+    //==============
+
+    public Scene(Camera camera, List<? extends Entity> entities, Color background, SceneAnimation animation) {
+        this(camera, entities, background, animation, null);
+    }
 
     /**
      * Creates a black scene with no animation request. Entity order matters when

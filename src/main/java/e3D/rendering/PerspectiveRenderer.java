@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -186,6 +187,7 @@ public class PerspectiveRenderer {
     private final TileCache tiles = new TileCache();
     private int tileLoadLimit = Integer.MAX_VALUE;
     private final TreeSet<Integer> orders = new TreeSet<>();
+    private final BitSet candidates = new BitSet();
     private final LineLayer lines = new LineLayer();
     private Entity owner;
     private EntityHits hits;
@@ -353,7 +355,7 @@ public class PerspectiveRenderer {
 
         // even an empty scene must clear the previous frame and invalidate its cache
         int firstOrder = (orders.isEmpty()) ? 0 : orders.first();
-        int start = prepareBackground(camera, entities, firstOrder);
+        int start = prepareBackground(scene, entities, firstOrder);
         for (int order : orders) {
             if (order != firstOrder) {
                 // keep color and pick owners where the upper layer has no coverage
@@ -371,6 +373,10 @@ public class PerspectiveRenderer {
                 renderTree(camera, root, null, null, order, cached);
             }
 
+            // apply the sky to distant opaque surfaces after restoring any cached geometry
+            if (order == firstOrder && scene.sky() != null) {
+                scene.sky().composite(pixels, depth, width, height, new Matrix4(view), new Matrix4(projection));
+            }
             compositePass(camera);
         }
 
@@ -447,7 +453,9 @@ public class PerspectiveRenderer {
      * mesh on a stationary frame and reuse it on later frames. Restoring its depth
      * keeps objects behind that mesh hidden even when they move.
      */
-    private int prepareBackground(Camera camera, List<? extends Entity> entities, int order) {
+    private int prepareBackground(Scene scene, List<? extends Entity> entities, int order) {
+        Camera camera = scene.camera();
+        Scene.Sky sky = scene.sky();
         Entity first = (entities.isEmpty()) ? null : entities.get(0);
         BackgroundKey key = null;
         boolean eligible = cacheBackground && first != null && first.getParent() == null && !first.hidden;
@@ -461,6 +469,7 @@ public class PerspectiveRenderer {
 
         if (canCache(selected)) {
             Object layer = (surface == null) ? null : surface.cacheKey(first);
+            if (sky != null) layer = Arrays.asList(layer, sky);
             key = new BackgroundKey(
                 first,
                 selected,
@@ -484,6 +493,7 @@ public class PerspectiveRenderer {
         }
 
         Arrays.fill(pixels, clearColor);
+        if (sky != null) sky.paint(pixels, width, height, new Matrix4(view), new Matrix4(projection));
         Arrays.fill(depth, Float.POSITIVE_INFINITY);
         previousBackground = key;
         backgroundReady = false;
@@ -584,12 +594,19 @@ public class PerspectiveRenderer {
 
         BufferedImage previousImage = null;
         TextureData texture = null;
-        int face = 0;
+        var index = model.getMeshIndex();
+        if (index != null) index.selectVisible(mvp, candidates);
+
+        int start = (index == null) ? 0 : candidates.nextSetBit(0);
+        int size = model.triangles.size();
         // legacy overlays can rely on project and markSurface alternating per face
         batching = rasterThreads > 1 && model.drawFilled && (!overlay || surface instanceof SurfaceOverlay.Parallel);
         try {
-            for (Triangle triangle : model.triangles) {
-                if (overlay) surfaceFace = face++;
+            // restore source order for depth ties, tile requests and face-indexed overlays
+            for (int face = start; face >= 0 && face < size;) {
+                Triangle triangle = model.triangles.get(face);
+                if (overlay) surfaceFace = face;
+                face = (index == null) ? face + 1 : candidates.nextSetBit(face + 1);
                 BufferedImage image = (triangle.texture != null) ? triangle.texture : model.texture;
                 // adjacent mesh triangles usually share the same texture
                 if (image != previousImage) {

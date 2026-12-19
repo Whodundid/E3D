@@ -3,6 +3,8 @@ package e3D;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.List;
+import java.util.Arrays;
+import java.util.BitSet;
 
 import e3D.entity.Entity;
 import e3D.interaction.EntityHits;
@@ -12,6 +14,8 @@ import e3D.math.Vector2;
 import e3D.math.Vector3;
 import e3D.rendering.camera.Camera;
 import e3D.rendering.models.MeshLod;
+import e3D.rendering.models.MeshIndex;
+import e3D.rendering.models.Sphere;
 import e3D.rendering.models.Model;
 import e3D.rendering.models.Triangle;
 import e3D.rendering.PerspectiveRenderer;
@@ -74,6 +78,8 @@ public final class RaycastTest {
         closer.hidden = true;
         require(Raycaster.castAll(scene, ray).isEmpty(), "hidden geometry");
         checkRenderedPixels();
+        checkIndexes();
+        checkSky();
         checkMeshLod();
         System.out.println("PASS raycasting");
     }
@@ -81,6 +87,79 @@ public final class RaycastTest {
     //=======================
     // Static Helper Methods
     //=======================
+
+    private static void checkIndexes() {
+        var sphere = new Sphere(1, 64, 128);
+        var entity = new Entity(sphere).property("sphere", true);
+        entity.setScale(1.15f, .9f, 1);
+        entity.setRotationDegrees(5, 19, 0);
+        entity.setPosition(.1f, 0, -1.4f);
+
+        var scene = new Scene(new Camera(), List.of(entity));
+        var renderer = new PerspectiveRenderer(161, 121);
+        var image = new BufferedImage(161, 121, BufferedImage.TYPE_INT_ARGB);
+        renderer.render(scene, image);
+        int[] expected = image.getRGB(0, 0, 161, 121, null, 0, 161);
+        Ray ray = renderer.rayAt(scene.camera(), 72, 51, 161, 121);
+        var hits = Raycaster.castAll(scene, ray);
+        var pick = Raycaster.pick(scene, ray);
+        require(hits.size() >= 2 && pick != null, "reference sphere intersections");
+
+        var world = entity.getWorldTransform();
+        var inverse = world.inverse();
+        var projection = renderer.getProjectionMatrix();
+        var transform = projection.multiply(renderer.getViewMatrix()).multiply(world);
+        var candidates = new BitSet();
+
+        for (var type : MeshIndex.Type.values()) {
+            sphere.rebuildMeshIndex(type);
+            var index = sphere.getMeshIndex();
+            index.selectVisible(transform, candidates);
+            int visible = candidates.cardinality();
+            index.selectRay(inverse.multiply(ray.origin()), inverse.multiply(ray.direction()), candidates);
+            int intersections = candidates.cardinality();
+            int count = sphere.triangles.size();
+            require(visible > 0 && visible < count, "frustum pruning");
+            require(intersections > 0 && intersections < count, "ray pruning");
+
+            renderer.render(scene, image);
+            int[] actual = image.getRGB(0, 0, 161, 121, null, 0, 161);
+            require(Arrays.equals(expected, actual), "indexed frame parity");
+            require(Raycaster.pick(scene, ray).triangle() == pick.triangle(), "view pick parity");
+            var indexed = Raycaster.castAll(scene, ray);
+            require(indexed.size() == hits.size(), "all intersections retained");
+            for (int i = 0; i < hits.size(); i++) {
+                require(indexed.get(i).faceIndex() == hits.get(i).faceIndex(), "source face order");
+                near(indexed.get(i).distance(), hits.get(i).distance());
+            }
+
+            System.out.printf("%s candidates from %d faces: %d view, %d ray%n", type, count, visible, intersections);
+        }
+
+        sphere.clearMeshBounds();
+        require(sphere.getMeshIndex() == null, "clearing stale hierarchy");
+    }
+
+    private static void checkSky() {
+        var target = triangle().property("id", 1);
+        target.setPosition(0, 0, -5);
+        var camera = new Camera();
+        var renderer = new PerspectiveRenderer(100, 100);
+        renderer.setBackgroundCaching(true);
+        var image = new BufferedImage(100, 100, BufferedImage.TYPE_INT_ARGB);
+        var owners = new EntityHits();
+
+        for (Color color : List.of(Color.BLUE, Color.CYAN)) {
+            Scene.Sky sky = (pixels, w, h, view, projection) -> Arrays.fill(pixels, color.getRGB());
+            var scene = new Scene(camera, List.of(target), Color.BLACK, new SceneAnimation(), sky);
+            for (int i = 0; i < 3; i++) {
+                renderer.render(scene, image, 100, 100, true, false, owners);
+                require(image.getRGB(0, 0) == color.getRGB(), "sky cache invalidation");
+                require(owners.pick(0, 0, 100, 100, 0) == null, "empty sky");
+                require(owners.pick(50, 50, 100, 100, 0) == target, "foreground owner");
+            }
+        }
+    }
 
     private static void checkMeshLod() {
         var renderer = new PerspectiveRenderer(101, 101);

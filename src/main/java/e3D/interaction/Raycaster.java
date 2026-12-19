@@ -1,6 +1,7 @@
 package e3D.interaction;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 
@@ -37,6 +38,7 @@ public final class Raycaster {
     // Fields
     //========
 
+    private final BitSet candidates = new BitSet();
     private final Ray ray;
     private final Matrix4 view;
     private final double focalPixels;
@@ -125,7 +127,12 @@ public final class Raycaster {
         // child models have independent geometry outside the parent's local bounds
         if (model.opacity <= 0 || !model.intersectsMeshBounds(origin, direction)) return;
 
-        for (int i = 0; i < model.triangles.size(); i++) {
+        var index = model.getMeshIndex();
+        if (index != null) index.selectRay(origin, direction, candidates);
+
+        int start = (index == null) ? 0 : candidates.nextSetBit(0);
+        int size = model.triangles.size();
+        for (int i = start; i >= 0 && i < size; i = (index == null) ? i + 1 : candidates.nextSetBit(i + 1)) {
             intersect(owner, model, i, order, origin, direction, inverse, mirrored);
         }
     }

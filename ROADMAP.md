@@ -17,10 +17,15 @@ The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPI
 | 11 | Materials system | Unify surface shading and texture controls |
 | 12 | Scene serialization | Save and restore reusable scene state |
 
+## Additional implemented features
+
+- [Octrees and bounding volume hierarchies](README.md#triangle-spatial-indexes) for mesh frustum culling and ray queries.
+- [Procedural skies](README.md#procedural-skies) for camera-dependent backgrounds such as the globe atmosphere.
+
 ## Additional candidates
 
 - Import glTF and GLB alongside OBJ. Add keyframes, interpolation and animation timelines.
 - Add directional, point and spot lights, distance fog and panoramic skyboxes.
 - Explore section planes, multiple viewports and distance, angle and area tools.
 - Build screenshot and video export on the [existing offscreen render path](README.md#render-a-frame).
-- Evaluate octrees or bounding volume hierarchies for large scenes and custom render passes for application extensions.
+- Evaluate scene-wide indexing of moving entities and custom render passes for application extensions.

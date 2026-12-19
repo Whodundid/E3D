@@ -13,6 +13,7 @@ import java.util.Objects;
 import javax.swing.SwingUtilities;
 
 import e3D.Scene;
+import e3D.SceneAnimation;
 import e3D.entity.Entity;
 import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
@@ -83,7 +84,7 @@ public class ScenePanel extends RenderPanel {
         }
 
         Camera camera = scene.camera().snapshot();
-        return new Scene(camera, copies, scene.background());
+        return new Scene(camera, copies, scene.background(), new SceneAnimation(), scene.sky());
     }
 
     @Override

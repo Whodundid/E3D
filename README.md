@@ -574,6 +574,38 @@ planet.setPosition(0, 0, -5);
 
 The renderer tests the box against all six view boundaries on each draw. Movement, rotation and scaling need no rebuild. Children, particles and lines remain independent. Call `model.clearMeshBounds()` before editing a mesh and `model.rebuildMeshBounds()` when done. Direct list or vertex edits cannot automatically invalidate cached bounds. Rebuild bounds on copies separately. Unbounded meshes use normal triangle clipping. Standalone callers can inspect `renderer.meshesCulled` after each render.
 
+### Triangle spatial indexes
+
+Build an index once per stable mesh, including each LOD alternative that needs one.
+
+```java
+import e3D.rendering.models.MeshIndex;
+
+// choose one hierarchy per mesh
+earth.rebuildMeshIndex(MeshIndex.Type.OCTREE);
+moon.rebuildMeshIndex(MeshIndex.Type.BVH);
+```
+
+The octree places face centers in spatial octants. The bounding volume hierarchy (BVH) splits faces into groups of similar size. Both reject whole groups outside the view or missed by a ray. Exact triangle tests and the original face order still determine the result. Both work in model space, so moving the entity is inexpensive. They index individual triangle lists. Entity trees, lines, particles and model children keep their own traversal.
+
+Use `model.rebuildMeshBounds()` to refresh an active hierarchy after geometry edits. `model.clearMeshBounds()` drops both bounds and index. After clearing, call `rebuildMeshIndex` to opt back in. Build before sharing a mesh with the render worker. Small meshes or views showing the entire mesh may be faster with only a box.
+
+### Procedural skies
+
+Pass an immutable `Scene.Sky` as the fifth scene argument. Existing constructors keep the flat background. The renderer clears to the background color and calls the sky before geometry on a cache miss. Write packed ARGB into the supplied raster. Leave pixels untouched to retain the clear color. Sky pixels never set depth or pick ownership. Override `Sky.composite` to tint distant opaque geometry after the first depth pass. Its read-only depth array contains projected values from −1 to +1 and positive infinity for uncovered pixels.
+
+```java
+Scene.Sky sky = (pixels, width, height, view, projection) -> {
+    for (int y = 0; y < height; y++) {
+        int blue = 90 + 150 * y / height;
+        java.util.Arrays.fill(pixels, y * width, (y + 1) * width, 0xff204000 | blue);
+    }
+};
+Scene scene = new Scene(camera, entities, Color.BLACK, new SceneAnimation(), sky);
+```
+
+The view and projection matrices describe the current frame. Dimensions include adaptive scaling and supersampling. Keep the painter immutable and replace it when its inputs change. Equal painters share the same background cache entry.
+
 ## Package guide
 
 | Package | Contents |
