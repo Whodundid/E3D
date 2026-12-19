@@ -4,8 +4,15 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Per-renderer cache. Only the rasterizer thread touches the tile arrays. */
+/** Workers share decoded pixels. Only the render thread loads or evicts tiles. */
 final class TileCache {
+
+    //===============
+    // Static Fields
+    //===============
+
+    /** Distinguishes an ordered read request from a budget-limited fallback. */
+    static final int[] REQUEST = new int[0];
 
     //==============================
     // Static Classes/Enums/Records
@@ -18,7 +25,7 @@ final class TileCache {
         //========
 
         int[] pixels;
-        boolean used;
+        volatile boolean used;
         boolean background;
         boolean failed;
 
@@ -33,7 +40,8 @@ final class TileCache {
     private final int capacity;
     private int remaining;
     private int needed;
-    private boolean pending;
+    private volatile boolean pending;
+    private boolean sampling;
 
     //==============
     // Constructors
@@ -48,6 +56,35 @@ final class TileCache {
     // Methods
     //=========
 
+    // the render thread changes this flag only outside fork/join intervals
+    void setParallelSampling(boolean enabled) { sampling = enabled; }
+
+    /**
+     * The grid itself stays read-only during a parallel pass. First use of an
+     * already decoded tile registers it for retention. A cold tile pauses the
+     * stripe only if this frame can still load it.
+     */
+    int[] sample(Tile[] grid, int index, TiledTexture.Source source, int level, int column, int row) {
+        Tile tile = grid[index];
+        if (tile != null && tile.used) return tile.pixels;
+
+        if (sampling) {
+            if (tile != null && tile.failed) return null;
+            if (tile != null && tile.pixels != null) return retain(tile);
+            if (remaining > 0 && resident.size() < capacity) return REQUEST;
+
+            // no remaining reads can change this result before the frame ends
+            if (!pending) pending = true;
+            return null;
+        }
+
+        if (tile == null) {
+            tile = new Tile();
+            grid[index] = tile;
+        }
+        return fetch(tile, source, level, column, row);
+    }
+
     void begin(int loadLimit) {
         remaining = loadLimit;
         needed = 0;
@@ -61,7 +98,7 @@ final class TileCache {
      * the capacity bounds resident storage. A null result tells the sampler to
      * try a coarser level. Pending work can trigger another frame without input.
      */
-    int[] fetch(Tile tile, TiledTexture.Source source, int level, int column, int row) {
+    private int[] fetch(Tile tile, TiledTexture.Source source, int level, int column, int row) {
         if (tile.used || tile.failed) return tile.pixels;
         tile.used = true;
         touched.add(tile);
@@ -87,6 +124,16 @@ final class TileCache {
         catch (IOException failure) {
             tile.failed = true;
             System.err.println(failure.getMessage());
+        }
+        return tile.pixels;
+    }
+
+    private synchronized int[] retain(Tile tile) {
+        // different rows can reach the same tile for the first time concurrently
+        if (!tile.used) {
+            touched.add(tile);
+            needed++;
+            tile.used = true;
         }
         return tile.pixels;
     }

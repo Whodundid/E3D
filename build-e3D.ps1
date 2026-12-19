@@ -55,7 +55,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Swing scene panel test failed.' }
     & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.RaycastTest
     if ($LASTEXITCODE -ne 0) { throw 'Raycast test failed.' }
-    & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.RasterThreadTest
+    & $java '-Djava.awt.headless=true' -classpath "$libraryJar;$testClasses" e3D.RasterThreadTest --tiles $testClasses
     if ($LASTEXITCODE -ne 0) { throw 'Parallel rasterization test failed.' }
 } finally {
     Pop-Location

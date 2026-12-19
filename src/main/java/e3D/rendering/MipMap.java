@@ -7,6 +7,8 @@ final class MipMap {
     // Static Fields
     //===============
 
+    // a streamed texel is opaque, so this value cannot be a decoded color
+    static final int REQUEST = 1;
     private static final int RED_BLUE = 0x00ff00ff;
     private static final int GREEN = 0x0000ff00;
 
@@ -46,6 +48,7 @@ final class MipMap {
                 if (grid == null) return pixels[y * width + x];
 
                 int[] tile = grid.get(x, y);
+                if (tile == TileCache.REQUEST) return REQUEST;
                 if (tile == null) return 0;
                 return tile[(y & TiledTexture.MASK) * TiledTexture.STRIDE + (x & TiledTexture.MASK)];
             }
@@ -62,6 +65,7 @@ final class MipMap {
 
             if (grid != null) {
                 int[] tile = grid.get(left, row);
+                if (tile == TileCache.REQUEST) return REQUEST;
                 if (tile == null) return 0;
 
                 int start = (row & TiledTexture.MASK) * TiledTexture.STRIDE + (left & TiledTexture.MASK);
@@ -116,14 +120,7 @@ final class MipMap {
             int column = x >>> TiledTexture.SIZE_BITS;
             int row = y >>> TiledTexture.SIZE_BITS;
             int index = row * columns + column;
-            // adjacent samples usually reuse a tile already visited in this frame
-            TileCache.Tile tile = tiles[index];
-            if (tile != null && tile.used) return tile.pixels;
-            if (tile == null) {
-                tile = new TileCache.Tile();
-                tiles[index] = tile;
-            }
-            return cache.fetch(tile, source, level, column, row);
+            return cache.sample(tiles, index, source, level, column, row);
         }
 
     }
@@ -143,7 +140,7 @@ final class MipMap {
     // Constructors
     //==============
 
-    /** Shares resident texels but freezes one face's filter selection for queued sampling. */
+    /** Shares texture levels but freezes one face's filter selection for queued sampling. */
     MipMap(MipMap selection) {
         levels = selection.levels;
         selected = selection.selected;
@@ -222,6 +219,7 @@ final class MipMap {
     int sample(double u, double v) {
         if (u < 0 || u >= 1) u -= Math.floor(u);
         int color = fine.sample(u, v, filtered);
+        if (color == REQUEST) return REQUEST;
         if (color == 0) {
             // zero signals a deferred tile. The resident preview always terminates the search.
             for (int i = selected + 1; i < levels.length; i++) {
@@ -234,6 +232,7 @@ final class MipMap {
         if (weight == 0) return color;
 
         int lower = coarse.sample(u, v, true);
+        if (lower == REQUEST) return REQUEST;
         return (lower == 0) ? color : mix(color, lower, weight);
     }
 

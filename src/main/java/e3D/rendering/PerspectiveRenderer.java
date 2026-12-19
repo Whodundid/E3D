@@ -14,6 +14,7 @@ import java.util.TreeSet;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
+import java.util.function.IntConsumer;
 
 import e3D.entity.Entity;
 import e3D.interaction.EntityHits;
@@ -73,6 +74,21 @@ public class PerspectiveRenderer {
         //===============
 
         static final ForkJoinPool pool = new ForkJoinPool(MAX_RASTER_THREADS - 1);
+
+    }
+
+    /** A stripe pauses at its first missing texel so tile reads can follow submission order. */
+    private static final class Stripe {
+
+        //========
+        // Fields
+        //========
+
+        int face;
+        int row = -1;
+        double u;
+        double v;
+        long drawn;
 
     }
 
@@ -557,8 +573,8 @@ public class PerspectiveRenderer {
         BufferedImage previousImage = null;
         TextureData texture = null;
         int face = 0;
-        // overlays depend on the current projected face and streamed tiles mutate the cache
-        batching = rasterThreads > 1 && !overlay && model.drawFilled;
+        // legacy overlays can rely on project and markSurface alternating per face
+        batching = rasterThreads > 1 && model.drawFilled && (!overlay || surface instanceof SurfaceOverlay.Parallel);
         try {
             for (Triangle triangle : model.triangles) {
                 if (overlay) surfaceFace = face++;
@@ -589,8 +605,28 @@ public class PerspectiveRenderer {
 
         if (overlay) {
             surfaceFace = -1;
-            surface.composite(pixels);
+            compositeSurface();
         }
+    }
+
+    private void compositeSurface() {
+        int size = width * height;
+        int count = Math.min(rasterThreads, size / SAMPLES_PER_THREAD);
+        if (!(surface instanceof SurfaceOverlay.Parallel overlay)) {
+            surface.composite(pixels);
+            return;
+        }
+        if (count < 2) {
+            overlay.composite(pixels, 0, size);
+            return;
+        }
+
+        // contiguous ranges keep the final color and coverage reads sequential
+        runWorkers(count, index -> {
+            int start = (int) ((long) index * size / count);
+            int end = (int) ((long) (index + 1) * size / count);
+            overlay.composite(pixels, start, end);
+        });
     }
 
     /**
@@ -803,7 +839,7 @@ public class PerspectiveRenderer {
             filter = texture.filter(a, b, c, inverseArea);
         }
 
-        if (batching && (texture == null || texture.source == null)) {
+        if (batching) {
             if (queued == batch.size()) batch.add(new RasterFace());
             RasterFace face = batch.get(queued++);
             System.arraycopy(a, 0, face.a, 0, 7);
@@ -825,10 +861,8 @@ public class PerspectiveRenderer {
             return;
         }
 
-        // finish earlier faces before sampling a streamed texture in the same model
-        if (queued != 0) flushBatch();
         pixelsDrawn += shadeRows(
-            a, b, c, minX, maxX, minY, maxY, 1, inverseArea, texture, filter, color, opacity
+            a, b, c, minX, maxX, minY, maxY, 1, inverseArea, texture, filter, color, opacity, null
         );
     }
 
@@ -838,33 +872,66 @@ public class PerspectiveRenderer {
         // estimate the pixel loop cost from the clipped bounding rectangles
         int count = (int) Math.min(rasterThreads, Math.min(height, samples / SAMPLES_PER_THREAD));
         if (count < 2) {
-            pixelsDrawn += drawStripe(0, 1);
+            Stripe stripe = new Stripe();
+            drawStripe(stripe, 0, 1);
+            pixelsDrawn += stripe.drawn;
             clearBatch();
             return;
         }
 
         parallelBatches++;
-        long[] totals = new long[count];
-        var jobs = new CompletableFuture<?>[count - 1];
-        for (int i = 1; i < count; i++) {
-            int stripe = i;
-            jobs[i - 1] = CompletableFuture.runAsync(
-                () -> totals[stripe] = drawStripe(stripe, count),
-                Workers.pool
-            );
+        Stripe[] stripes = new Stripe[count];
+        for (int i = 0; i < count; i++) stripes[i] = new Stripe();
+
+        // all stripes stop at their first unavailable sample. the earliest
+        // face and absolute row must receive the next read, independent of CPU timing.
+        while (true) {
+            runStripes(stripes);
+            Stripe first = null;
+            for (Stripe stripe : stripes) {
+                if (stripe.row < 0) continue;
+                if (first == null || stripe.face < first.face ||
+                    (stripe.face == first.face && stripe.row < first.row)) {
+                    first = stripe;
+                }
+            }
+            if (first == null) break;
+
+            // repeat just the texture lookup in serial mode. this also resolves
+            // trilinear and fallback requests in the same order as a serial pixel.
+            batch.get(first.face).filter.sample(first.u, first.v);
         }
 
-        // the render thread owns stripe zero. even on failure wait for all writers
-        // before reusing the frame buffers or releasing the batch's textures.
+        for (Stripe stripe : stripes) pixelsDrawn += stripe.drawn;
+        clearBatch();
+    }
+
+    private void runStripes(Stripe[] stripes) {
+        tiles.setParallelSampling(true);
         try {
-            totals[0] = drawStripe(0, count);
+            runWorkers(stripes.length, index -> drawStripe(stripes[index], index, stripes.length));
         }
         finally {
+            tiles.setParallelSampling(false);
+        }
+    }
+
+    private void runWorkers(int count, IntConsumer work) {
+        var jobs = new CompletableFuture<?>[count - 1];
+        int submitted = 0;
+        try {
+            for (int i = 1; i < count; i++) {
+                int index = i;
+                jobs[submitted] = CompletableFuture.runAsync(() -> work.accept(index), Workers.pool);
+                submitted++;
+            }
+            work.accept(0);
+        }
+        finally {
+            // a submission failure must not leave writers using a recycled frame
+            if (submitted < jobs.length) jobs = Arrays.copyOf(jobs, submitted);
             CompletableFuture.allOf(jobs).join();
         }
-
-        for (long total : totals) pixelsDrawn += total;
-        clearBatch();
     }
 
     private void clearBatch() {
@@ -877,24 +944,24 @@ public class PerspectiveRenderer {
         samples = 0;
     }
 
-    private long drawStripe(int stripe, int count) {
-        long drawn = 0;
-        for (int i = 0; i < queued; i++) {
-            RasterFace face = batch.get(i);
+    private void drawStripe(Stripe stripe, int index, int count) {
+        for (; stripe.face < queued; stripe.face++) {
+            RasterFace face = batch.get(stripe.face);
 
             // assign absolute row y to worker y % count for every overlapping face.
             // this preserves depth ties, pixel ownership and the original x arithmetic.
-            int offset = (stripe + count - face.top % count) % count;
-            int first = face.top + offset;
+            int offset = (index + count - face.top % count) % count;
+            int first = (stripe.row < 0) ? face.top + offset : stripe.row;
+            stripe.row = -1;
             if (first > face.bottom) continue;
 
-            drawn += shadeRows(
+            stripe.drawn += shadeRows(
                 face.a, face.b, face.c,
                 face.left, face.right, first, face.bottom, count,
-                face.inverseArea, face.texture, face.filter, face.color, face.opacity
+                face.inverseArea, face.texture, face.filter, face.color, face.opacity, stripe
             );
+            if (stripe.row >= 0) return;
         }
-        return drawn;
     }
 
     private long shadeRows(
@@ -910,7 +977,8 @@ public class PerspectiveRenderer {
         TextureData texture,
         MipMap filter,
         int color,
-        float opacity
+        float opacity,
+        Stripe stripe
     ){
         // on a shared edge exactly one adjacent triangle owns the sample. this
         // avoids cracks and prevents blending a transparent boundary twice.
@@ -945,7 +1013,17 @@ public class PerspectiveRenderer {
                 double u = (wa * a[4] + wb * b[4] + wc * c[4]) / inverseW; // texture horizontal coordinate
                 double v = (wa * a[5] + wb * b[5] + wc * c[5]) / inverseW; // texture vertical coordinate
                 int texel = 0xffffffff;
-                if (filter != null) texel = filter.sample(u, v);
+                if (filter != null) {
+                    texel = filter.sample(u, v);
+                    if (texel == MipMap.REQUEST) {
+                        // restart at the row's original left edge for identical rounding.
+                        // earlier opaque writes on this row fail the equal-depth test.
+                        stripe.row = y;
+                        stripe.u = u;
+                        stripe.v = v;
+                        return drawn;
+                    }
+                }
                 else if (texture != null) texel = texture.sample(u, v);
 
                 // opaque terrain needs neither material tinting nor alpha compositing

@@ -461,7 +461,9 @@ System.out.println(renderer.getParallelBatches());
 
 The limit is 1–16 including the calling render thread. The default is 1. Try 2 first on a slower machine. With a higher limit, the performance overlay shows the number of parallel batches dispatched for the displayed frame. `panel.getParallelBatches()` gives the same count. Zero means no work was split.
 
-Only sufficiently large batches of opaque filled triangles with solid colors or ordinary in-memory textures can run in parallel. Streamed `TiledTexture` faces, active surface overlays, transparent faces, lines, particles and labels stay serial. A cached background can bypass rasterization entirely. Expect little change if streamed Earth or Moon terrain dominates the frame.
+Large batches of opaque filled triangles can use multiple threads with solid colors, in-memory textures or streamed `TiledTexture` maps. Tile reads follow draw order so `setTileLoadLimit` gives the same intermediate detail at each thread count. A cached background may skip rasterization entirely. Transparent faces, lines, particles and world labels stay serial.
+
+Existing `SurfaceOverlay` implementations retain serial callbacks. Implement [SurfaceOverlay.Parallel](src/main/java/e3D/rendering/SurfaceOverlay.java) to enable parallel marking and blending. In `markSurface`, write only the supplied pixel index and read immutable inputs. Store projected data independently of the most recent face. Implement `composite(int[] pixels, int start, int end)` to blend only the half-open range `[start, end)`. JarLauncher's country borders and geographic grid use this contract.
 
 Compare the same moving view at a fixed resolution with adaptive resolution off. For a repeatable 1280 × 720 offscreen comparison on Windows, run these commands from the project root with a JDK on PATH.
 

@@ -9,6 +9,36 @@ import e3D.rendering.camera.Camera;
  */
 public interface SurfaceOverlay {
 
+    //==============================
+    // Static Classes/Enums/Records
+    //==============================
+
+    /**
+     * Opt in when each markSurface call writes only its own pixel, without
+     * depending on the last projected face. The renderer can project several
+     * faces before marking their pixels. Projection never overlaps marking.
+     * Composition starts after all marks and can run on disjoint pixel ranges.
+     */
+    interface Parallel extends SurfaceOverlay {
+
+        //===========
+        // Abstracts
+        //===========
+
+        /** Blend only indices from start (inclusive) to end (exclusive). */
+        void composite(int[] pixels, int start, int end);
+
+        //===========
+        // Overrides
+        //===========
+
+        @Override
+        default void composite(int[] pixels) {
+            composite(pixels, 0, pixels.length);
+        }
+
+    }
+
     //===========
     // Abstracts
     //===========

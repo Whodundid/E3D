@@ -91,7 +91,7 @@ public class SceneSettingsDialog extends JDialog {
 
         int maximum = PerspectiveRenderer.MAX_RASTER_THREADS;
         JSpinner threads = new JSpinner(new SpinnerNumberModel(panel.getRasterThreads(), 1, maximum, 1));
-        threads.setToolTipText("Maximum threads for opaque meshes with resident textures. 1 disables parallel work.");
+        threads.setToolTipText("Maximum threads for opaque meshes, including streamed textures. 1 disables parallel work.");
         threads.addChangeListener(event -> panel.setRasterThreads((int) threads.getValue()));
         sceneOptions.add(new JLabel("Raster threads"));
         sceneOptions.add(threads);
