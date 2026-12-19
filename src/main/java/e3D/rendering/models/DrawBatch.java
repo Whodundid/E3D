@@ -1,9 +1,9 @@
-package e3D.rendering.util;
+package e3D.rendering.models;
 
 import java.util.List;
 
 import e3D.obj.Material;
-import e3D.rendering.models.Triangle;
+import e3D.rendering.Texture;
 
 /**
  * A group of faces sharing a material assignment. Missing material and diffuse

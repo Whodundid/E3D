@@ -1,4 +1,4 @@
-package e3D.rendering.util;
+package e3D.math;
 
 import java.awt.BasicStroke;
 import java.awt.Color;

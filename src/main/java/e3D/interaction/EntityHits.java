@@ -1,6 +1,8 @@
-package e3D.entity;
+package e3D.interaction;
 
 import java.util.Arrays;
+
+import e3D.entity.Entity;
 
 /** Reusable picking buffer. Keep this paired with its rendered image until both leave the display. */
 public final class EntityHits {

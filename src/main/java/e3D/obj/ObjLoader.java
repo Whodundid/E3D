@@ -53,16 +53,16 @@ public final class ObjLoader {
      * outside the polygon.
      */
     public static Model parse(String text) throws IOException {
-        var data = ObjStuff.parseObj(text, true);
+        var data = ObjParser.parseObj(text, true);
         Model model = new Model();
 
         for (var face : data.faces) {
             for (int i = 1; i + 1 < face.refs.size(); i++) {
                 model.triangles.add(
                     new Triangle(
-                        ObjStuff.makeVertex(data, face.refs.get(0)),
-                        ObjStuff.makeVertex(data, face.refs.get(i)),
-                        ObjStuff.makeVertex(data, face.refs.get(i + 1)),
+                        ObjParser.makeVertex(data, face.refs.get(0)),
+                        ObjParser.makeVertex(data, face.refs.get(i)),
+                        ObjParser.makeVertex(data, face.refs.get(i + 1)),
                         Color.WHITE
                     )
                 );

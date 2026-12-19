@@ -10,14 +10,14 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 import e3D.entity.Entity;
-import e3D.entity.EntityHits;
+import e3D.interaction.EntityHits;
 import e3D.math.Vector3;
-import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
 import e3D.rendering.models.Cube;
 import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.WorldLabel;
+import e3D.rendering.PerspectiveRenderer;
 
 /** Headless example compiled and run with the standalone library. */
 public final class SceneTest {

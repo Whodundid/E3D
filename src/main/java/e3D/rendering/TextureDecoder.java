@@ -1,4 +1,4 @@
-package e3D.obj;
+package e3D.rendering;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;

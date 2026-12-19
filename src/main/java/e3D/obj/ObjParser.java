@@ -15,7 +15,7 @@ import e3D.math.Vertex;
  * coordinate and normal independently. Combining those references into a
  * vertex preserves seams and sharp edges when two faces share a position.
  */
-public class ObjStuff {
+public class ObjParser {
 
     //==============================
     // Static Classes/Enums/Records

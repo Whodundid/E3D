@@ -23,7 +23,7 @@ import e3D.rendering.models.Model;
  * Resolves asset paths within an in-memory ZIP. The OBJ file and its referenced
  * material library can occupy different directories inside the archive.
  */
-public class ZipStuff {
+public class ObjArchive {
 
     //================
     // Static Methods

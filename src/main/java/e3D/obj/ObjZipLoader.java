@@ -35,7 +35,7 @@ public class ObjZipLoader {
         try (InputStream input = ObjZipLoader.class.getResourceAsStream(resource)) {
             if (input == null) throw new IOException("Missing ZIP resource: " + fileName);
 
-            return loadEntries(ZipStuff.readZipToMemory(input), objFileName, flipV);
+            return loadEntries(ObjArchive.readZipToMemory(input), objFileName, flipV);
         }
         catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -44,7 +44,7 @@ public class ObjZipLoader {
 
     public static Model loadModelFromZip(File zipFile, String objPathOrNull, boolean flipV) {
         try {
-            return loadEntries(ZipStuff.readZipToMemory(zipFile), objPathOrNull, flipV);
+            return loadEntries(ObjArchive.readZipToMemory(zipFile), objPathOrNull, flipV);
         }
         catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -59,8 +59,8 @@ public class ObjZipLoader {
         try {
             // select the requested mesh or the first OBJ entry
             String objKey = (objPathOrNull != null)
-                ? ZipStuff.normalizePath(objPathOrNull)
-                : ZipStuff.findFirstWithExtension(zipMap.keySet(), ".obj")
+                ? ObjArchive.normalizePath(objPathOrNull)
+                : ObjArchive.findFirstWithExtension(zipMap.keySet(), ".obj")
             ;
             
             if (objKey == null || !zipMap.containsKey(objKey)) {
@@ -68,23 +68,23 @@ public class ObjZipLoader {
             }
 
             // parse OBJ (positions, uvs, normals, faces, mtllib/usemtl)
-            var objData = ObjStuff.parseObj(new String(zipMap.get(objKey), StandardCharsets.UTF_8), flipV);
+            var objData = ObjParser.parseObj(new String(zipMap.get(objKey), StandardCharsets.UTF_8), flipV);
 
             Model model = new Model();
 
             // parse MTLs and load textures
-            String objDir = ZipStuff.parentDir(objKey);
+            String objDir = ObjArchive.parentDir(objKey);
             Map<String, Material> mtlByName = new LinkedHashMap<>();
 
             for (String mtlRel : objData.mtlFiles) {
-                String mtlKey = ZipStuff.resolveZipPath(objDir, mtlRel);
+                String mtlKey = ObjArchive.resolveZipPath(objDir, mtlRel);
 
                 byte[] mtlBytes = zipMap.get(mtlKey);
                 if (mtlBytes == null) continue;
 
-                var parsed = MtlStuff.parseMtl(new String(mtlBytes, StandardCharsets.UTF_8));
+                var parsed = MtlParser.parseMtl(new String(mtlBytes, StandardCharsets.UTF_8));
                 // register materials + their textures into model
-                String mtlDir = ZipStuff.parentDir(mtlKey);
+                String mtlDir = ObjArchive.parentDir(mtlKey);
 
                 for (var m : parsed.values()) {
                     int midx = model.ensureMaterial(m.name);
@@ -105,10 +105,10 @@ public class ObjZipLoader {
                     mm.Ks_b = m.Ks[2];
 
                     // textures
-                    mm.mapKdTexIndex = ZipStuff.ensureTextureFromMap(model, zipMap, mtlDir, m.map_Kd);
-                    mm.mapKsTexIndex = ZipStuff.ensureTextureFromMap(model, zipMap, mtlDir, m.map_Ks);
-                    mm.mapDTexIndex = ZipStuff.ensureTextureFromMap(model, zipMap, mtlDir, m.map_d);
-                    mm.mapBumpTexIndex = ZipStuff.ensureTextureFromMap(model, zipMap, mtlDir, m.map_bump);
+                    mm.mapKdTexIndex = ObjArchive.ensureTextureFromMap(model, zipMap, mtlDir, m.map_Kd);
+                    mm.mapKsTexIndex = ObjArchive.ensureTextureFromMap(model, zipMap, mtlDir, m.map_Ks);
+                    mm.mapDTexIndex = ObjArchive.ensureTextureFromMap(model, zipMap, mtlDir, m.map_d);
+                    mm.mapBumpTexIndex = ObjArchive.ensureTextureFromMap(model, zipMap, mtlDir, m.map_bump);
 
                     mtlByName.put(m.name, mm);
                 }
@@ -122,11 +122,11 @@ public class ObjZipLoader {
                 int matIndex = (face.materialName != null) ? model.ensureMaterial(face.materialName) : -1;
                 Material material = (matIndex >= 0) ? model.materials.get(matIndex) : null;
 
-                Vertex v0 = ObjStuff.makeVertex(objData, face.refs.get(0));
+                Vertex v0 = ObjParser.makeVertex(objData, face.refs.get(0));
 
                 for (int i = 1; i < n - 1; i++) {
-                    Vertex v1 = ObjStuff.makeVertex(objData, face.refs.get(i));
-                    Vertex v2 = ObjStuff.makeVertex(objData, face.refs.get(i + 1));
+                    Vertex v1 = ObjParser.makeVertex(objData, face.refs.get(i));
+                    Vertex v2 = ObjParser.makeVertex(objData, face.refs.get(i + 1));
                     // after you?ve parsed materials and loaded textures from the MTL:
                     Triangle t = new Triangle(v0.copy(), v1.copy(), v2.copy(), Color.WHITE);
 

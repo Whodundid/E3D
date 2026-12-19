@@ -35,6 +35,8 @@ try {
     $libraryJar = Join-Path $build 'e3D.jar'
     $libraryList = Join-Path $build 'e3D-sources.txt'
     New-Item -ItemType Directory -Force -Path $libraryClasses | Out-Null
+    # remove obsolete bytecode when a source file moves or changes its package
+    Get-ChildItem -LiteralPath $libraryClasses -Recurse -File -Filter '*.class' | Remove-Item
     $utf8 = [Text.UTF8Encoding]::new($false)
     $librarySources = @(Get-ChildItem -LiteralPath 'src/main/java/e3D' -Recurse -Filter '*.java' | ForEach-Object { '"' + $_.FullName.Replace('\','/') + '"' })
     [IO.File]::WriteAllLines($libraryList,$librarySources,$utf8)

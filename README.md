@@ -469,11 +469,26 @@ The renderer tests the box against all six view boundaries on each draw. Movemen
 
 | Package | Contents |
 | --- | --- |
-| `e3D` and `e3D.entity` | Scene, entities, transforms, metadata and hit testing |
-| `e3D.rendering` and `e3D.rendering.camera` | CPU renderer and unrestricted camera |
-| `e3D.rendering.models` | Meshes, cubes, spheres, particles, lines, billboards and world labels |
-| `e3D.interaction` | Camera rays, triangle intersections and click events |
-| `e3D.swing` | ScenePanel and the shared Swing render loop |
-| `e3D.math` | Matrices, vectors, vertices and quaternions |
-| `e3D.obj` | OBJ, material and texture loading |
-| `e3D.rendering.input` and `e3D.rendering.util` | Keyboard polling, overlays and rasterization helpers |
+| `e3D` | Scene, RenderLayer and SceneAnimation |
+| `e3D.entity` | Entity transforms, parent-child relationships and metadata |
+| `e3D.interaction` | EntityHits, LineHits, rays, triangle intersections and click events |
+| `e3D.math` | Matrices, vectors, vertices, quaternions and Bézier curves |
+| `e3D.obj` | Wavefront OBJ loading, material parsing and ZIP archives |
+| `e3D.rendering` | PerspectiveRenderer, SurfaceOverlay, textures, filtering and rasterization |
+| `e3D.rendering.camera` | Camera pose and movement |
+| `e3D.rendering.input` | Keyboard polling |
+| `e3D.rendering.models` | Meshes, draw batches, shapes, particles, lines, billboards and labels |
+| `e3D.swing` | ScenePanel, render scheduling, adaptive resolution and settings |
+
+### Updating imports after the package reorganization
+
+Recompile clients after changing imports. Scene construction, rendering and raycasting calls stay the same.
+
+| Previous location | New location |
+| --- | --- |
+| `e3D.entity.EntityHits` and `e3D.rendering.util.LineHits` | `e3D.interaction` |
+| `e3D.rendering.util.BezierLine` | `e3D.math` |
+| `e3D.rendering.util.DrawBatch` | `e3D.rendering.models` |
+| `BackgroundKey`, `LineLayer`, `SurfaceOverlay` and `Texture` in `e3D.rendering.util` | `e3D.rendering` |
+| `e3D.obj.TextureDecoder` | `e3D.rendering.TextureDecoder` |
+| `ObjStuff`, `MtlStuff` and `ZipStuff` in `e3D.obj` | `ObjParser`, `MtlParser` and `ObjArchive` in the same package |

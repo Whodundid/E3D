@@ -13,13 +13,12 @@ import java.util.Map;
 import java.util.TreeSet;
 import java.util.WeakHashMap;
 
-import e3D.RenderLayer;
-import e3D.Scene;
-import e3D.interaction.Ray;
-import e3D.interaction.RayHit;
-import e3D.interaction.Raycaster;
 import e3D.entity.Entity;
-import e3D.entity.EntityHits;
+import e3D.interaction.EntityHits;
+import e3D.interaction.LineHits;
+import e3D.interaction.Ray;
+import e3D.interaction.Raycaster;
+import e3D.interaction.RayHit;
 import e3D.math.Matrix4;
 import e3D.math.Vector3;
 import e3D.math.Vertex;
@@ -29,10 +28,8 @@ import e3D.rendering.models.Model;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.Triangle;
 import e3D.rendering.models.WorldLabel;
-import e3D.rendering.util.LineHits;
-import e3D.rendering.util.LineLayer;
-import e3D.rendering.util.BackgroundKey;
-import e3D.rendering.util.SurfaceOverlay;
+import e3D.RenderLayer;
+import e3D.Scene;
 
 /**
  * CPU triangle pipeline from local geometry through world, camera and clip

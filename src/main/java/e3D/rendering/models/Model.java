@@ -9,7 +9,7 @@ import e3D.math.Matrix4;
 import e3D.math.Vector3;
 import e3D.obj.Material;
 import e3D.obj.ObjLoader;
-import e3D.rendering.util.*;
+import e3D.rendering.Texture;
 
 /** Geometry remains in object space. Renderers must never mutate it. */
 public class Model {

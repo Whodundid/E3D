@@ -30,16 +30,16 @@ import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-import e3D.Scene;
-import e3D.interaction.Ray;
-import e3D.interaction.RayHit;
-import e3D.interaction.Raycaster;
-import e3D.interaction.SceneClick;
-import e3D.SceneAnimation;
 import e3D.entity.Entity;
-import e3D.entity.EntityHits;
-import e3D.rendering.PerspectiveRenderer;
+import e3D.interaction.EntityHits;
+import e3D.interaction.Ray;
+import e3D.interaction.Raycaster;
+import e3D.interaction.RayHit;
+import e3D.interaction.SceneClick;
 import e3D.rendering.models.Line3D;
+import e3D.rendering.PerspectiveRenderer;
+import e3D.Scene;
+import e3D.SceneAnimation;
 
 /** Swing owns simulation and presentation. A single worker rasterizes one snapshot at a time. */
 @SuppressWarnings("serial")

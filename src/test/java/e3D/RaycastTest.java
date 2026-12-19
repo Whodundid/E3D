@@ -4,15 +4,15 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 
 import e3D.entity.Entity;
-import e3D.entity.EntityHits;
+import e3D.interaction.EntityHits;
 import e3D.interaction.Ray;
 import e3D.interaction.Raycaster;
 import e3D.math.Vector2;
 import e3D.math.Vector3;
-import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
 import e3D.rendering.models.Model;
 import e3D.rendering.models.Triangle;
+import e3D.rendering.PerspectiveRenderer;
 
 /** Analytic intersections with a triangle whose center has known texture coordinates. */
 public final class RaycastTest {

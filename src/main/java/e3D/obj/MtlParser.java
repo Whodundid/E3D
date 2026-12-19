@@ -10,7 +10,7 @@ import java.util.Map;
  * Reads a Wavefront material library by name so OBJ faces can resolve their
  * material assignments and diffuse image paths during import.
  */
-public class MtlStuff {
+public class MtlParser {
 
     //==============================
     // Static Classes/Enums/Records

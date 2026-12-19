@@ -1,4 +1,4 @@
-package e3D.rendering.util;
+package e3D.rendering;
 
 import e3D.entity.Entity;
 import e3D.rendering.camera.Camera;

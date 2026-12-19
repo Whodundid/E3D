@@ -1,12 +1,12 @@
-package e3D.rendering.util;
+package e3D.rendering;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 import e3D.entity.Entity;
-import e3D.entity.EntityHits;
-import e3D.rendering.PerspectiveRenderer;
+import e3D.interaction.EntityHits;
+import e3D.interaction.LineHits;
 import e3D.rendering.models.Line3D;
 
 /** Screen-space coverage of clipped lines and their original vertices. Owned by one render worker. */
