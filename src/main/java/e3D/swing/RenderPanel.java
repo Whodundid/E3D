@@ -68,6 +68,7 @@ public abstract class RenderPanel extends JPanel {
     private int cameraFps = 60;
     private long lastCameraTime;
     private long nextCameraTime;
+    private boolean cameraQueued;
     private final AtomicBoolean queued = new AtomicBoolean();
     private final Runnable animationChanged = this::requestRender;
     private SceneAnimation animation;
@@ -462,6 +463,7 @@ public abstract class RenderPanel extends JPanel {
         resolution.reset();
         animationTimer.stop();
         cameraTimer.stop();
+        cameraQueued = false;
         nextCameraTime = 0;
     }
 
@@ -483,12 +485,25 @@ public abstract class RenderPanel extends JPanel {
     }
 
     private void requestCameraFrame() {
-        if (cameraTimer.isRunning() || !isShowing() || error != null) return;
+        if (cameraQueued || cameraTimer.isRunning() || !isShowing() || error != null) return;
 
         // the first event after idle is due immediately. Later events share the
         // time remaining until the next deadline, even if they arrive in bursts.
         lastCameraTime = System.nanoTime();
-        scheduleCameraTick();
+        if (nextCameraTime != 0 && nextCameraTime > lastCameraTime) {
+            scheduleCameraTick();
+            return;
+        }
+
+        // a due frame needs only the current input dispatch to finish. bypass
+        // the timer thread and coalesce any other input already in the queue.
+        cameraQueued = true;
+        SwingUtilities.invokeLater(() -> {
+            if (!cameraQueued) return;
+
+            cameraQueued = false;
+            cameraTick();
+        });
     }
 
     private void scheduleCameraTick() {
@@ -537,7 +552,7 @@ public abstract class RenderPanel extends JPanel {
             advanceSimulation(seconds);
 
             // a faster camera tick will include the latest scene in its snapshot
-            if (!cameraTimer.isRunning() || cameraFps < animationFps) renderLatest();
+            if ((!cameraQueued && !cameraTimer.isRunning()) || cameraFps < animationFps) renderLatest();
         }
         catch (RuntimeException failure) {
             reportFailure(failure);

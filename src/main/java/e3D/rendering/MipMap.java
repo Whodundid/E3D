@@ -47,7 +47,7 @@ final class MipMap {
 
                 int[] tile = grid.get(x, y);
                 if (tile == null) return 0;
-                return tile[(y % TiledTexture.SIZE) * TiledTexture.STRIDE + x % TiledTexture.SIZE];
+                return tile[(y & TiledTexture.MASK) * TiledTexture.STRIDE + (x & TiledTexture.MASK)];
             }
 
             // wrap across the horizontal seam and clamp the vertical edges
@@ -58,22 +58,22 @@ final class MipMap {
             int horizontal = (int) ((x - left) * 256);
             int vertical = (int) ((y - row) * 256);
 
-            int right = (left + 1 == width) ? 0 : left + 1;
             if (left < 0) left = width - 1;
-            int top = row * width;
-            int bottom = Math.min(row + 1, height - 1) * width;
 
             if (grid != null) {
                 int[] tile = grid.get(left, row);
                 if (tile == null) return 0;
 
-                int start = (row % TiledTexture.SIZE) * TiledTexture.STRIDE + left % TiledTexture.SIZE;
+                int start = (row & TiledTexture.MASK) * TiledTexture.STRIDE + (left & TiledTexture.MASK);
                 int next = start + TiledTexture.STRIDE;
                 int upper = mix(tile[start], tile[start + 1], horizontal);
                 int lower = mix(tile[next], tile[next + 1], horizontal);
                 return mix(upper, lower, vertical);
             }
 
+            int right = (left + 1 == width) ? 0 : left + 1;
+            int top = row * width;
+            int bottom = Math.min(row + 1, height - 1) * width;
             int first = mix(pixels[top + left], pixels[top + right], horizontal);
             int second = mix(pixels[bottom + left], pixels[bottom + right], horizontal);
             return mix(first, second, vertical);
@@ -111,11 +111,19 @@ final class MipMap {
         //=========
 
         int[] get(int x, int y) {
-            int column = x / TiledTexture.SIZE;
-            int row = y / TiledTexture.SIZE;
+            // wrapped and clamped coordinates are nonnegative. the high bits select
+            // a tile and the low bits locate the texel inside its padded rows.
+            int column = x >>> TiledTexture.SIZE_BITS;
+            int row = y >>> TiledTexture.SIZE_BITS;
             int index = row * columns + column;
-            if (tiles[index] == null) tiles[index] = new TileCache.Tile();
-            return cache.fetch(tiles[index], source, level, column, row);
+            // adjacent samples usually reuse a tile already visited in this frame
+            TileCache.Tile tile = tiles[index];
+            if (tile != null && tile.used) return tile.pixels;
+            if (tile == null) {
+                tile = new TileCache.Tile();
+                tiles[index] = tile;
+            }
+            return cache.fetch(tile, source, level, column, row);
         }
 
     }
@@ -202,7 +210,7 @@ final class MipMap {
      * When a tile is unavailable, coarser levels provide a temporary color.
      */
     int sample(double u, double v) {
-        u -= Math.floor(u);
+        if (u < 0 || u >= 1) u -= Math.floor(u);
         int color = fine.sample(u, v, filtered);
         if (color == 0) {
             // zero signals a deferred tile. The resident preview always terminates the search.
@@ -225,9 +233,11 @@ final class MipMap {
 
     private static int mix(int first, int second, int weight) {
         // eight fractional bits leave room to interpolate red and blue in parallel
-        int other = 256 - weight;
-        int pair = (first & RED_BLUE) * other + (second & RED_BLUE) * weight + 0x00800080;
-        int green = (first & GREEN) * other + (second & GREEN) * weight + 0x00008000;
+        // interpolate the difference so each pair needs one multiplication
+        int pair = ((second & RED_BLUE) - (first & RED_BLUE)) * weight + 0x00800080;
+        int green = ((second & GREEN) - (first & GREEN)) * weight + 0x00008000;
+        pair += (first & RED_BLUE) << 8;
+        green += (first & GREEN) << 8;
         return 0xff000000 | ((pair >>> 8) & RED_BLUE) | ((green >>> 8) & GREEN);
     }
 

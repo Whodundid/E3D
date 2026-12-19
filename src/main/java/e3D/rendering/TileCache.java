@@ -19,6 +19,7 @@ final class TileCache {
 
         int[] pixels;
         boolean used;
+        boolean background;
         boolean failed;
 
     }
@@ -90,13 +91,22 @@ final class TileCache {
         return tile.pixels;
     }
 
+    /** Record only tiles sampled by the first mesh, before any foreground requests. */
+    void captureBackground() {
+        for (Tile tile : resident) tile.background = tile.used;
+    }
+
     /**
      * Drops pixels untouched by this frame. At capacity, another identical frame
      * cannot improve coverage, so stop requesting refinements.
      */
-    void finish() {
+    void finish(boolean backgroundReady) {
+        // cached pixels skip sampling. keep their tiles warm for the next pan,
+        // but release them if foreground requests need room in the bounded cache.
+        boolean keepBackground = backgroundReady && !(pending && resident.size() >= capacity);
         resident.removeIf(tile -> {
-            if (tile.used) return false;
+            if (tile.used || (keepBackground && tile.background)) return false;
+            tile.background = false;
             tile.pixels = null;
             return true;
         });

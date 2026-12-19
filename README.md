@@ -346,7 +346,7 @@ if (terrain == null) throw new IOException("Missing terrain pyramid");
 Sphere sphere = new Sphere(10, 64, 128, terrain);
 ```
 
-The BufferedImage represents the resident preview, at most 512 pixels across. Keep the original TiledTexture object on the mesh. Copying it as an ordinary image copies only that preview. Tiles use 128 × 128 RGB pixels plus a border for filtering. Horizontal coordinates wrap, vertical coordinates clamp. The software rasterizer reads individual resources after depth testing. Unneeded tile arrays are released at frame end. Missing tiles fall back to coarser detail.
+The BufferedImage represents the resident preview, at most 512 pixels across. Keep the original TiledTexture object on the mesh. Copying it as an ordinary image copies only that preview. Tiles use 128 × 128 RGB pixels plus a border for filtering. Horizontal coordinates wrap, vertical coordinates clamp. The software rasterizer reads individual resources after depth testing. A cached background retains its visible tiles within the existing memory budget for the next camera movement. Other unused tiles are released at frame end. Foreground requests can displace retained tiles when space runs out. Missing tiles fall back to coarser detail.
 
 Standalone renderers load requested tiles within their cache budget in one pass when possible. To bound work, use `renderer.setTileLoadLimit(12)` and render again while `renderer.hasPendingTiles()` is true. Swing handles this automatically, including on-demand mode. Inspect `renderer.getResidentTileCount()` for the current decoded tile count.
 

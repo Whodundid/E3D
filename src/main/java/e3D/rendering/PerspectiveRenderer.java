@@ -308,7 +308,7 @@ public class PerspectiveRenderer {
         }
         pixelsDrawn += lines.compositeUntil(Double.NEGATIVE_INFINITY, pixels, depth, blend, hits);
 
-        tiles.finish();
+        tiles.finish(backgroundReady);
 
         // do not retain model/texture references after a rebuild.
         translucent.clear();
@@ -381,6 +381,7 @@ public class PerspectiveRenderer {
 
         System.arraycopy(pixels, 0, backgroundPixels, 0, size);
         System.arraycopy(depth, 0, backgroundDepth, 0, size);
+        tiles.captureBackground();
         backgroundReady = true;
         return 1;
     }
@@ -708,6 +709,7 @@ public class PerspectiveRenderer {
                 // perspective correction: interpolate u/w and 1/w separately, then divide.
                 // halfway across an edge with (u,w) = (0,1) and (1,2), u is 0.25 / 0.75
                 // = 1/3. using 1/2 would stretch the texture. v and brightness follow the same rule.
+                // exact division keeps full brightness at 1 even at the edge of a face
                 double inverseW = wa * a[3] + wb * b[3] + wc * c[3];
                 double lighting = (wa * a[6] + wb * b[6] + wc * c[6]) / inverseW;
                 double u = (wa * a[4] + wb * b[4] + wc * c[4]) / inverseW; // texture horizontal coordinate

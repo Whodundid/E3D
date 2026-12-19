@@ -17,7 +17,9 @@ public final class TiledTexture extends BufferedImage {
     // Static Fields
     //===============
 
-    static final int SIZE = 128;
+    static final int SIZE_BITS = 7;
+    static final int SIZE = 1 << SIZE_BITS;
+    static final int MASK = SIZE - 1;
     static final int STRIDE = SIZE + 1;
 
     //==============================
