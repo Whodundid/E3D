@@ -22,6 +22,7 @@ import e3D.math.Vector3;
 import e3D.rendering.PerspectiveRenderer;
 import e3D.rendering.camera.Camera;
 import e3D.rendering.models.Cube;
+import e3D.rendering.models.MeshLod;
 import e3D.rendering.models.Line3D;
 import e3D.rendering.models.Particles;
 import e3D.rendering.models.Sphere;
@@ -70,8 +71,14 @@ public final class EntityGallery {
         cube.setLayer(objects);
         entities.add(cube);
 
-        Sphere sphere = new Sphere(.72f, new Color(68, 178, 255));
+        Color blue = new Color(68, 178, 255);
+        Sphere sphere = new Sphere(.72f, blue);
         Entity planet = new Entity("Sphere", sphere);
+        planet.lod = new MeshLod(
+            sphere,
+            new MeshLod.Level(160, new Sphere(.72f, 12, 24, blue)),
+            new MeshLod.Level(60, new Sphere(.72f, 6, 12, blue))
+        );
         planet.setPosition(2.6f, .6f, 0);
         planet.property("Radius", .72);
         planet.setLayer(objects);

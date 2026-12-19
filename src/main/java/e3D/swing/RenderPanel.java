@@ -97,6 +97,7 @@ public abstract class RenderPanel extends JPanel {
     private int displayedScale;
     private int displayedParallelBatches;
     private float displayedFov;
+    private int displayedHeight;
     private float fieldOfView;
     private double scaleRemainder;
     private ExecutorService worker;
@@ -310,7 +311,9 @@ public abstract class RenderPanel extends JPanel {
     /** Picks mesh geometry at a panel coordinate on the Swing event thread. */
     public RayHit raycast(int x, int y) {
         Ray ray = rayAt(x, y);
-        return (ray == null) ? null : Raycaster.pick(displayedScene, ray);
+        if (ray == null) return null;
+
+        return Raycaster.pick(displayedScene, ray, displayedFov, displayedHeight);
     }
 
     /** Registers a callback for clicks on a displayed frame, including misses. */
@@ -365,7 +368,7 @@ public abstract class RenderPanel extends JPanel {
                 if (ray == null) return;
 
                 Entity picked = visibleHits.pick(x, y, getWidth(), getHeight(), 0);
-                RayHit hit = Raycaster.pick(displayedScene, ray);
+                RayHit hit = Raycaster.pick(displayedScene, ray, displayedFov, displayedHeight);
                 var click = new SceneClick(event, picked, ray, hit);
                 for (var listener : List.copyOf(clickListeners)) listener.accept(click);
             }
@@ -739,6 +742,7 @@ public abstract class RenderPanel extends JPanel {
                         displayedScale = frameScale;
                         displayedParallelBatches = frameBatches;
                         displayedFov = frameFov;
+                        displayedHeight = viewportHeight;
                         // publish the image and its hit map together on the event thread
                         spareHits = visibleHits;
                         visibleHits = nextHits;

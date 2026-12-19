@@ -219,6 +219,7 @@ public class PerspectiveRenderer {
     private BufferedImage supersampled;
     private boolean blend;
     private double pixelScale;
+    private double focalPixels;
     public long meshesCulled;
     public long trianglesDrawn;
     public long pixelsDrawn;
@@ -245,7 +246,7 @@ public class PerspectiveRenderer {
     /** Returns the highest-priority facing mesh hit at a framebuffer pixel, or null. */
     public RayHit raycast(Scene scene, int x, int y, int width, int height) {
         Ray ray = rayAt(scene.camera(), x, y, width, height);
-        return Raycaster.pick(scene, ray);
+        return Raycaster.pick(scene, ray, fov, height);
     }
 
     public void onScreenResized(int width, int height) {
@@ -336,6 +337,7 @@ public class PerspectiveRenderer {
         blend = enableBlend;
         projection = Matrix4.projection(fov, (float) width / height, near, far);
         view = camera.getViewMatrix();
+        focalPixels = .5 * screenHeight * projection.m11;
         // column vectors read right to left. view moves the world into camera space,
         // then projection encodes distance in w. both matrices are shared by every entity.
         viewProjection = projection.multiply(view);
@@ -449,10 +451,19 @@ public class PerspectiveRenderer {
         Entity first = (entities.isEmpty()) ? null : entities.get(0);
         BackgroundKey key = null;
         boolean eligible = cacheBackground && first != null && first.getParent() == null && !first.hidden;
-        if (eligible && inPass(first.getLayer(), order) && canCache(first.model)) {
+        Model selected = null;
+        if (eligible && inPass(first.getLayer(), order)) {
+            selected = (first.lod == null)
+                ? first.model
+                : first.selectModel(view, first.getLocalTransform(), focalPixels)
+            ;
+        }
+
+        if (canCache(selected)) {
             Object layer = (surface == null) ? null : surface.cacheKey(first);
             key = new BackgroundKey(
                 first,
+                selected,
                 clearColor,
                 viewProjection,
                 width,
@@ -482,7 +493,7 @@ public class PerspectiveRenderer {
 
         Matrix4 transform = Matrix4.composeTRS(first.position, first.rotation, first.scale);
         owner = first;
-        renderModel(camera, first.model, transform, first);
+        renderModel(camera, selected, transform, first);
 
         // transparent geometry must be sorted with the rest of the scene on each frame
         if (!translucent.isEmpty() || tiles.isPending()) return 1;
@@ -525,7 +536,8 @@ public class PerspectiveRenderer {
         Matrix4 world = (parentWorld == null) ? local : parentWorld.multiply(local);
         if (draw) {
             owner = node;
-            renderModel(camera, node.model, world, node);
+            Model selected = node.selectModel(view, world, focalPixels);
+            renderModel(camera, selected, world, node);
         }
 
         // model bounds exclude child entities, which can extend into the view independently
@@ -567,7 +579,7 @@ public class PerspectiveRenderer {
         }
 
         double focalLength = .5 * height * projection.m11;
-        boolean overlay = surface != null && settings != null
+        boolean overlay = surface != null && settings != null && model == settings.model
             && surface.begin(settings, camera, width, height, focalLength, near);
 
         BufferedImage previousImage = null;

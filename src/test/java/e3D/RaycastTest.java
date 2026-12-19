@@ -1,5 +1,6 @@
 package e3D;
 
+import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.util.List;
 
@@ -10,6 +11,7 @@ import e3D.interaction.Raycaster;
 import e3D.math.Vector2;
 import e3D.math.Vector3;
 import e3D.rendering.camera.Camera;
+import e3D.rendering.models.MeshLod;
 import e3D.rendering.models.Model;
 import e3D.rendering.models.Triangle;
 import e3D.rendering.PerspectiveRenderer;
@@ -72,12 +74,61 @@ public final class RaycastTest {
         closer.hidden = true;
         require(Raycaster.castAll(scene, ray).isEmpty(), "hidden geometry");
         checkRenderedPixels();
+        checkMeshLod();
         System.out.println("PASS raycasting");
     }
 
     //=======================
     // Static Helper Methods
     //=======================
+
+    private static void checkMeshLod() {
+        var renderer = new PerspectiveRenderer(101, 101);
+        renderer.setFOV(90);
+        renderer.setLightingEnabled(false);
+        renderer.setBackgroundCaching(true);
+
+        Entity target = triangle().property("id", 1);
+        target.setPosition(0, 0, -4);
+        Model base = target.model;
+        Model medium = triangle().model;
+        Model coarse = triangle().model;
+        medium.triangles.get(0).color = Color.GREEN;
+        coarse.triangles.get(0).color = Color.RED;
+        target.lod = new MeshLod(base, new MeshLod.Level(50, medium), new MeshLod.Level(30, coarse));
+
+        Entity copy = target.snapshot();
+        target.lod = null;
+        var scene = new Scene(new Camera(), List.of(copy));
+        var image = new BufferedImage(101, 101, BufferedImage.TYPE_INT_ARGB);
+        var owners = new EntityHits();
+
+        // populate and restore a cached background at 25.25 logical pixels
+        for (int i = 0; i < 3; i++) {
+            renderer.render(scene, image, 101, 101, true, false, owners);
+            require(image.getRGB(50, 50) == Color.RED.getRGB(), "coarse background");
+            require(owners.pick(50, 50, 101, 101, 0) == copy, "LOD pixel owner");
+        }
+
+        Ray ray = renderer.rayAt(scene.camera(), 50, 50, 101, 101);
+        require(renderer.raycast(scene, 50, 50, 101, 101).model() == coarse, "view geometry");
+        require(Raycaster.cast(scene, ray).model() == base, "physical geometry");
+
+        // the raster and camera stay fixed while logical size changes
+        renderer.render(scene, image, 161, 161, true, false, owners);
+        require(image.getRGB(50, 50) == Color.GREEN.getRGB(), "invalidate cached detail");
+        renderer.render(scene, image, 161, 161, true, true, owners);
+        require(image.getRGB(50, 50) == Color.GREEN.getRGB(), "supersampling preserves detail");
+
+        copy.setPosition(0, 0, -2);
+        require(renderer.raycast(scene, 50, 50, 101, 101).model() == base, "near geometry");
+        copy.setPosition(0, 0, -4);
+        var parent = new Entity("Group", null);
+        parent.setScale(2, 1, 1);
+        parent.addChild(copy);
+        var tree = new Scene(scene.camera(), List.of(parent));
+        require(renderer.raycast(tree, 50, 50, 101, 101).model() == base, "inherited scale");
+    }
 
     private static void checkRenderedPixels() {
         Camera camera = new Camera();

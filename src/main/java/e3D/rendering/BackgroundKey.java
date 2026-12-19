@@ -37,7 +37,21 @@ public final class BackgroundKey {
         Vector3 light,
         Object overlay
     ){
-        mesh = entity.model;
+        this(entity, entity.model, clearColor, projection, width, height, lighting, light, overlay);
+    }
+
+    BackgroundKey(
+        Entity entity,
+        Model selected,
+        int clearColor,
+        Matrix4 projection,
+        int width,
+        int height,
+        boolean lighting,
+        Vector3 light,
+        Object overlay
+    ){
+        mesh = selected;
         appearance = new Object[] {
             width, height, clearColor, lighting, mesh.texture, mesh.color,
             mesh.fullBright, mesh.minimumBrightness, mesh.insideOut,

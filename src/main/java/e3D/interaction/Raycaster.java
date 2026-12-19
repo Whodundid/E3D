@@ -38,6 +38,8 @@ public final class Raycaster {
     //========
 
     private final Ray ray;
+    private final Matrix4 view;
+    private final double focalPixels;
     private final Mode mode;
     private final List<RayHit> hits;
     private RayHit best;
@@ -47,6 +49,12 @@ public final class Raycaster {
     //==============
 
     private Raycaster(Scene scene, Ray ray, Mode mode) {
+        this(scene, ray, mode, null, 0);
+    }
+
+    private Raycaster(Scene scene, Ray ray, Mode mode, Matrix4 view, double focalPixels) {
+        this.view = view;
+        this.focalPixels = focalPixels;
         this.ray = ray;
         this.mode = mode;
         hits = (mode == Mode.ALL) ? new ArrayList<>() : null;
@@ -79,7 +87,7 @@ public final class Raycaster {
     }
 
     private void visitMesh(Entity owner, Matrix4 world, int order) {
-        Model model = owner.model;
+        Model model = owner.selectModel(view, world, focalPixels);
         if (model.triangles.isEmpty() && model.childModels.isEmpty()) return;
 
         Matrix4 inverse;
@@ -229,6 +237,18 @@ public final class Raycaster {
     /** Returns the closest facing triangle in the highest intersected order, or null on a miss. */
     public static RayHit pick(Scene scene, Ray ray) {
         return new Raycaster(scene, ray, Mode.VIEW).best;
+    }
+
+    /** Match a perspective frame using its vertical field of view in degrees and logical height. */
+    public static RayHit pick(Scene scene, Ray ray, float fov, int viewportHeight) {
+        if (!(fov > 0 && fov < 180 && viewportHeight > 0)) {
+            throw new IllegalArgumentException("Invalid perspective viewport");
+        }
+
+        Matrix4 view = scene.camera().getViewMatrix();
+        float scale = (float) (1 / Math.tan(Math.toRadians(fov) / 2));
+        double focalPixels = .5 * viewportHeight * scale;
+        return new Raycaster(scene, ray, Mode.VIEW, view, focalPixels).best;
     }
 
     //=======================

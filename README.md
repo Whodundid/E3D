@@ -89,6 +89,27 @@ entities.add(sphere);
 
 The two crates share a model but have independent transforms. Changing `box` affects both. To recolor only one during rendering, assign a fresh model to that entity, for example `second.model = new Cube(Color.GREEN)`. The sphere uses a radius in world units. Its apparent size changes with distance.
 
+### Geometry LOD
+
+The gallery's blue sphere switches mesh as you zoom. Prepare all levels once using the same local coordinates and appearance.
+
+```java
+Color blue = new Color(68, 178, 255);
+Sphere sphere = new Sphere(.72f, blue);
+Entity planet = new Entity("Sphere", sphere);
+planet.lod = new MeshLod(
+    sphere,
+    new MeshLod.Level(160, new Sphere(.72f, 12, 24, blue)),
+    new MeshLod.Level(60, new Sphere(.72f, 6, 12, blue))
+);
+```
+
+Import `e3D.rendering.models.MeshLod`. The longest projected side of the base triangle bounding box determines detail in logical viewport pixels. At 160 pixels or more the sphere uses its original mesh. From 60 up to 160 it uses 12 stacks, and below 60 it uses 6. Thresholds must be positive and strictly descending. Adaptive resolution and supersampling preserve these units.
+
+Each level supplies its own appearance, child models and optional culling bounds. Entity children stay independent. Use fixed geometry and rebuild the LOD configuration after editing base vertices. Replacing the base model bypasses the old levels. Set `planet.lod = null` to disable switching. Face-indexed surface overlays run only on the base mesh, so keep meshes requiring continuous overlays at fixed detail.
+
+Swing clicks and `renderer.raycast` select view geometry. For a scaled offscreen frame, construct the ray using raster coordinates and call `Raycaster.pick(scene, ray, fovDegrees, viewportHeight)` with the logical height passed to render. The two-argument pick and physical casts use the base geometry.
+
 ### Draw a path and mark a point
 
 ```java

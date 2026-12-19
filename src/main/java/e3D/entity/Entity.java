@@ -11,6 +11,7 @@ import java.util.Map;
 import e3D.RenderLayer;
 import e3D.math.Matrix4;
 import e3D.math.Vector3;
+import e3D.rendering.models.MeshLod;
 import e3D.rendering.models.Model;
 
 /**
@@ -32,6 +33,7 @@ public class Entity {
 
     public String name;
     public Model model;
+    public MeshLod lod;
     public BufferedImage texture;
     public Vector3 position = new Vector3();
     public Vector3 rotation = new Vector3();
@@ -118,6 +120,12 @@ public class Entity {
         return this;
     }
 
+    public final Model selectModel(Matrix4 view, Matrix4 world, double focalPixels) {
+        if (lod == null || view == null) return model;
+
+        return lod.select(model, view, world, focalPixels);
+    }
+
     /** Copies the subtree as a detached root, sharing models and textures with the worker. */
     public Entity snapshot() {
         Entity copy = new Entity(name, model);
@@ -134,6 +142,7 @@ public class Entity {
         copy.rotation.set(rotation);
         copy.scale.set(scale);
         copy.hidden = hidden;
+        copy.lod = lod;
         copy.layer = (layer == null) ? null : layer.snapshot();
         copy.texture = texture;
         copy.movementSpeed = movementSpeed;

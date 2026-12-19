@@ -12,8 +12,8 @@ The [usage guide](README.md) covers shipped APIs. The [developer guide](DEVELOPI
 | 6 | World-space labels | Implemented. [WorldLabel](README.md#world-space-labels) supports multiline text, screen offsets, depth and picking |
 | 7 | Raycasting and interaction API | Implemented. [Raycasting](README.md#raycasting-and-interaction) supports camera rays, mesh intersections and Swing clicks |
 | 8 | Multithreaded rasterization | [Opt-in parallel rows](README.md#multithreaded-rasterization) for opaque meshes, streamed textures and compatible surface overlays |
-| 9 | Geometry LOD | Next. Select mesh detail by projected size |
-| 10 | Orthographic projection | Support parallel views with distance-independent scale |
+| 9 | Geometry LOD | Implemented. [Geometry LOD](README.md#geometry-lod) selects prebuilt meshes by projected size |
+| 10 | Orthographic projection | Next. Support parallel views with distance-independent scale |
 | 11 | Materials system | Unify surface shading and texture controls |
 | 12 | Scene serialization | Save and restore reusable scene state |
 

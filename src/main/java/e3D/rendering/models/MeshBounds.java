@@ -50,6 +50,35 @@ final class MeshBounds {
         return false;
     }
 
+    /** Longest side of the unclipped screen rectangle around the eight box corners. */
+    double projectedSize(Matrix4 matrix, double focalPixels) {
+        double left = Double.POSITIVE_INFINITY;
+        double right = Double.NEGATIVE_INFINITY;
+        double bottom = Double.POSITIVE_INFINITY;
+        double top = Double.NEGATIVE_INFINITY;
+
+        for (int i = 0; i < 8; i++) {
+            double x = ((i & 1) == 0) ? minX : maxX;
+            double y = ((i & 2) == 0) ? minY : maxY;
+            double z = ((i & 4) == 0) ? minZ : maxZ;
+
+            // a box crossing the eye plane has no finite projected extent
+            double depth = -(matrix.m20 * x + matrix.m21 * y + matrix.m22 * z + matrix.m23);
+            if (!(depth > 0)) return Double.POSITIVE_INFINITY;
+
+            double scale = focalPixels / depth;
+            double column = (matrix.m00 * x + matrix.m01 * y + matrix.m02 * z + matrix.m03) * scale;
+            double row = (matrix.m10 * x + matrix.m11 * y + matrix.m12 * z + matrix.m13) * scale;
+
+            left = Math.min(left, column);
+            right = Math.max(right, column);
+            bottom = Math.min(bottom, row);
+            top = Math.max(top, row);
+        }
+
+        return Math.max(right - left, top - bottom);
+    }
+
     /** Intersect the ray intervals between each pair of parallel box faces. */
     boolean intersects(Vector3 origin, Vector3 direction) {
         double enter = 0;
